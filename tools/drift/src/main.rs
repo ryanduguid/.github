@@ -1,4 +1,5 @@
 use drift_report::api::GhCli;
+use drift_report::report::{Args, Parser};
 use std::process::ExitCode;
 
 fn main() -> ExitCode {
@@ -6,7 +7,7 @@ fn main() -> ExitCode {
         program: "gh".into(),
     };
     let code = drift_report::report::run(
-        std::env::args_os(),
+        Args::try_parse(),
         &gh,
         &mut std::io::stdout(),
         &mut std::io::stderr(),

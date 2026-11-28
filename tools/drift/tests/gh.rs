@@ -14,7 +14,7 @@ printf 'HTTP/2.0 200 OK\r\nLink: <https://api.github.com/next?page=2>; rel="next
 
 #[test]
 fn gh_is_asked_for_a_get_and_its_output_parsed() {
-    let dir = std::env::temp_dir().join(format!("drift-report-gh-{}", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("fake-gh");
     std::fs::create_dir_all(&dir).expect("temp dir");
     let program = dir.join("gh");
     std::fs::write(&program, FAKE_GH).expect("script");

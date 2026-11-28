@@ -1,7 +1,7 @@
 mod common;
 
 use common::{FakeApi, OWNER};
-use drift_report::report::{markdown, run, to_json};
+use drift_report::report::{Args, Parser, markdown, run, to_json};
 use drift_report::{Label, Standard, Status, build, load_standard};
 use serde_json::json;
 
@@ -10,10 +10,6 @@ const HOOK_BLOB: &str = "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d";
 
 fn ok() -> Status {
     Status::Ok
-}
-
-fn drift(detail: &str) -> Status {
-    Status::Drift(detail.to_owned())
 }
 
 fn unreadable(detail: &str) -> Status {
@@ -75,96 +71,20 @@ fn clean_repositories_report_no_drift_across_pages() {
 #[test]
 fn each_kind_of_drift_is_reported() {
     let report = build(&FakeApi::load("drift"), OWNER).expect("report");
-    let rows: Vec<(&str, &[Status; 5])> = report
-        .repositories
-        .iter()
-        .map(|repo| (repo.name.as_str(), &repo.items))
-        .collect();
-    let no_token = || unreadable("not readable with this token");
-    let empty = || drift("empty repository");
-    let huge = || unreadable("tree too large to list");
-    let expected: Vec<(&str, [Status; 5])> = vec![
-        (
-            "caller-unread",
-            [
-                ok(),
-                drift("missing"),
-                unreadable(
-                    "GET repos/fixture-owner/caller-unread/contents/.github/workflows/no-ai-attribution.yml?ref=main: HTTP 404",
-                ),
-                ok(),
-                no_token(),
-            ],
-        ),
-        (
-            "empty",
-            [
-                drift("bug missing; enhancement missing; question missing"),
-                empty(),
-                empty(),
-                empty(),
-                no_token(),
-            ],
-        ),
-        ("huge", [ok(), huge(), huge(), huge(), no_token()]),
-        (
-            "labels-off",
-            [
-                drift("bug: colour d73a4a not 990024, description differs; question missing"),
-                drift("missing"),
-                drift("missing"),
-                drift("missing"),
-                no_token(),
-            ],
-        ),
-        (
-            "no-call",
-            [ok(), ok(), drift("calls no attribution policy"), ok(), ok()],
-        ),
-        (
-            "other-target",
-            [
-                ok(),
-                ok(),
-                drift("calls someone-else/release-policy/.github/workflows/attribution-policy.yml"),
-                ok(),
-                ok(),
-            ],
-        ),
-        (
-            "pinned-off",
-            [
-                ok(),
-                drift("no cargo entry; no docker entry"),
-                drift("pinned to 0123456789ab, standard d7039efe6d8c"),
-                drift("blob abcdef012345 differs"),
-                drift("Attribution policy not required"),
-            ],
-        ),
-        (
-            "unpinned",
-            [
-                unreadable("GET repos/fixture-owner/unpinned/labels?per_page=100: HTTP 500"),
-                unreadable(
-                    "GET repos/fixture-owner/unpinned/contents/.github/dependabot.yml?ref=main: HTTP 404",
-                ),
-                drift("not pinned by SHA (main)"),
-                ok(),
-                drift("Attribution policy not required"),
-            ],
-        ),
-    ];
-    let expected: Vec<(&str, &[Status; 5])> = expected
-        .iter()
-        .map(|(name, items)| (*name, items))
-        .collect();
-    assert_eq!(rows, expected);
-    let huge_row = report
+    let path = concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/tests/fixtures/drift-expected.json"
+    );
+    let text = std::fs::read_to_string(path).expect("expected rows");
+    let expected: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+    assert_eq!(to_json(&report)["repositories"], expected);
+    let huge = report
         .repositories
         .iter()
         .find(|repo| repo.name == "huge")
         .expect("huge");
-    assert!(!huge_row.drifts(), "an unreadable item is not drift");
+    assert_eq!(huge.items[1], unreadable("tree too large to list"));
+    assert!(!huge.drifts(), "an unreadable item is not drift");
     assert!(markdown(&report).contains("7 of 8 repositories drift"));
 }
 
@@ -203,6 +123,9 @@ fn a_pipe_in_a_detail_is_escaped() {
     assert!(markdown(&report).contains("not pinned by SHA (a\\|b)"));
 }
 
+/// One edit to the recorded responses.
+type Change = Box<dyn FnOnce(&mut FakeApi)>;
+
 fn standard_error(change: impl FnOnce(&mut FakeApi)) -> String {
     let mut api = FakeApi::load("clean");
     change(&mut api);
@@ -215,7 +138,7 @@ fn a_broken_reference_is_an_error() {
     let caller =
         "repos/fixture-owner/.github/contents/.github/workflows/no-ai-attribution.yml?ref=main";
     let labels = "repos/fixture-owner/.github/labels?per_page=100";
-    let cases: Vec<(Box<dyn FnOnce(&mut FakeApi)>, &str)> = vec![
+    let cases: Vec<(Change, &str)> = vec![
         (
             Box::new(|api| api.set(tree, 409, &json!({}))),
             "the reference repository is empty",
@@ -260,7 +183,7 @@ fn a_broken_reference_is_an_error() {
 fn run_with(api: &FakeApi, args: &[&str]) -> (u8, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = run(
-        std::iter::once("drift-report").chain(args.iter().copied()),
+        Args::try_parse_from(std::iter::once("drift-report").chain(args.iter().copied())),
         api,
         &mut out,
         &mut err,
@@ -287,7 +210,7 @@ fn report_mode_exits_zero_and_fail_on_drift_exits_one() {
 
 #[test]
 fn json_is_written_to_the_named_file() {
-    let dir = std::env::temp_dir().join(format!("drift-report-test-{}", std::process::id()));
+    let dir = std::path::Path::new(env!("CARGO_TARGET_TMPDIR")).join("json-output");
     std::fs::create_dir_all(&dir).expect("temp dir");
     let path = dir.join("drift.json");
     let path_text = path.to_str().expect("utf-8 path");

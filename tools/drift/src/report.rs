@@ -2,9 +2,8 @@
 
 use crate::api::Api;
 use crate::{Report, Status, build};
-use clap::Parser;
+pub use clap::Parser;
 use serde_json::{Value, json};
-use std::ffi::OsString;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -91,7 +90,7 @@ pub fn to_json(report: &Report) -> Value {
 /// GET requests only: it never writes to a repository.
 #[derive(Parser)]
 #[command(version)]
-struct Args {
+pub struct Args {
     /// The account whose repositories to check; its .github repository sets the standard.
     owner: String,
     /// Also write the report as JSON to this file.
@@ -102,14 +101,15 @@ struct Args {
     fail_on_drift: bool,
 }
 
-/// Runs the command line: 0 for a report, 1 for drift under `--fail-on-drift`, 2 for a
+/// Runs the parsed command line: 0 for a report, 1 for drift under `--fail-on-drift`, 2 for a
 /// usage error and 3 when no report could be made.
-pub fn run<I, T>(args: I, api: &dyn Api, out: &mut dyn Write, err: &mut dyn Write) -> u8
-where
-    I: IntoIterator<Item = T>,
-    T: Into<OsString> + Clone,
-{
-    let args = match Args::try_parse_from(args) {
+pub fn run(
+    parsed: Result<Args, clap::Error>,
+    api: &dyn Api,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> u8 {
+    let args = match parsed {
         Ok(args) => args,
         Err(error) if error.use_stderr() => {
             let _ = write!(err, "{error}");
