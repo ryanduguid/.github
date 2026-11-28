@@ -1,0 +1,154 @@
+{
+  "user": {
+    "status": 200,
+    "body": {
+      "login": "Fixture-Owner"
+    }
+  },
+  "user/repos?affiliation=owner&per_page=100": {
+    "status": 200,
+    "next": "user/repos?affiliation=owner&per_page=100&page=2",
+    "body": [
+      {
+        "name": "tidy",
+        "default_branch": "trunk",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "borrowed",
+        "default_branch": "main",
+        "fork": true,
+        "archived": false
+      }
+    ]
+  },
+  "user/repos?affiliation=owner&per_page=100&page=2": {
+    "status": 200,
+    "body": [
+      {
+        "name": "retired",
+        "default_branch": "main",
+        "fork": false,
+        "archived": true
+      },
+      {
+        "name": ".github",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      }
+    ]
+  },
+  "repos/fixture-owner/tidy/labels?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "bug",
+        "color": "990024",
+        "description": "Something isn't working"
+      },
+      {
+        "name": "enhancement",
+        "color": "66023c",
+        "description": "New feature or request"
+      },
+      {
+        "name": "question",
+        "color": "e5e4e2",
+        "description": "Further information is requested"
+      },
+      {
+        "name": "local",
+        "color": "123456",
+        "description": "Only here"
+      }
+    ]
+  },
+  "repos/fixture-owner/tidy/git/trees/trunk?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {
+          "path": ".githooks/commit-msg",
+          "type": "blob",
+          "sha": "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d"
+        },
+        {
+          "path": ".github/dependabot.yaml",
+          "type": "blob",
+          "sha": "8888888888888888888888888888888888888888"
+        },
+        {
+          "path": ".github/workflows/ci.yml",
+          "type": "blob",
+          "sha": "9999999999999999999999999999999999999999"
+        },
+        {
+          "path": ".github/workflows/no-ai-attribution.yml",
+          "type": "blob",
+          "sha": "6666666666666666666666666666666666666666"
+        },
+        {
+          "path": "Cargo.toml",
+          "type": "blob",
+          "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "path": "web/package.json",
+          "type": "blob",
+          "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
+        },
+        {
+          "path": "py/pyproject.toml",
+          "type": "blob",
+          "sha": "cccccccccccccccccccccccccccccccccccccccc"
+        },
+        {
+          "path": "tests/fixtures/go.mod",
+          "type": "blob",
+          "sha": "dddddddddddddddddddddddddddddddddddddddd"
+        },
+        {
+          "path": "README.md",
+          "type": "blob",
+          "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
+        }
+      ]
+    }
+  },
+  "repos/fixture-owner/tidy/contents/.github/dependabot.yaml?ref=trunk": {
+    "status": 200,
+    "body": "version: 2\nupdates:\n  - package-ecosystem: github-actions\n  - package-ecosystem: cargo\n  - package-ecosystem: 'bun'\n  - package-ecosystem: uv\n"
+  },
+  "repos/fixture-owner/tidy/contents/.github/workflows/no-ai-attribution.yml?ref=trunk": {
+    "status": 200,
+    "body": "jobs:\n  policy:\n    steps:\n      - uses: fixture-owner/release-policy/.github/workflows/attribution-policy.yml@d7039efe6d8c441f1f213c674902909e80535599\n"
+  },
+  "repos/fixture-owner/tidy/rules/branches/trunk": {
+    "status": 200,
+    "body": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "required_status_checks": [
+            {
+              "context": "Attribution policy"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "repos/fixture-owner/tidy/branches/trunk/protection": {
+    "status": 404,
+    "body": {
+      "message": "Branch not protected",
+      "status": "404"
+    }
+  }
+}
