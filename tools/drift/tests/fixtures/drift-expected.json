@@ -153,7 +153,7 @@
       },
       "dependabot": {
         "status": "drift",
-        "detail": "no cargo entry; no docker entry"
+        "detail": "no cargo entry; no docker entry; no rust-toolchain entry"
       },
       "attribution_caller": {
         "status": "drift",

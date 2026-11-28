@@ -86,7 +86,7 @@
       ]
     }
   },
-  "repos/fixture-owner/labels-off/rules/branches/main": {
+  "repos/fixture-owner/labels-off/rules/branches/main?per_page=100": {
     "status": 403,
     "body": {
       "message": "Resource not accessible by integration"
@@ -152,6 +152,11 @@
           "path": "requirements.txt",
           "type": "blob",
           "sha": "6666666666666666666666666666666666666666"
+        },
+        {
+          "path": "rust-toolchain.toml",
+          "type": "blob",
+          "sha": "7777777777777777777777777777777777777777"
         }
       ]
     }
@@ -164,7 +169,7 @@
     "status": 200,
     "body": "jobs:\n  policy:\n    uses: fixture-owner/release-policy/.github/workflows/attribution-policy.yml@0123456789abcdef0123456789abcdef01234567\n"
   },
-  "repos/fixture-owner/pinned-off/rules/branches/main": {
+  "repos/fixture-owner/pinned-off/rules/branches/main?per_page=100": {
     "status": 200,
     "body": []
   },
@@ -211,7 +216,7 @@
     "status": 200,
     "body": "jobs:\n  policy:\n    uses: fixture-owner/release-policy/.github/workflows/attribution-policy.yml@main\n"
   },
-  "repos/fixture-owner/unpinned/rules/branches/main": {
+  "repos/fixture-owner/unpinned/rules/branches/main?per_page=100": {
     "status": 200,
     "body": []
   },
@@ -276,7 +281,7 @@
     "status": 200,
     "body": "jobs:\n  policy:\n    uses: someone-else/release-policy/.github/workflows/attribution-policy.yml@d7039efe6d8c441f1f213c674902909e80535599\n"
   },
-  "repos/fixture-owner/other-target/rules/branches/main": {
+  "repos/fixture-owner/other-target/rules/branches/main?per_page=100": {
     "status": 404,
     "body": {
       "message": "Not Found"
@@ -343,7 +348,7 @@
     "status": 200,
     "body": "on: push\njobs: {}\n"
   },
-  "repos/fixture-owner/no-call/rules/branches/main": {
+  "repos/fixture-owner/no-call/rules/branches/main?per_page=100": {
     "status": 200,
     "body": [
       {

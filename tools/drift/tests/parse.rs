@@ -45,6 +45,11 @@ fn forms_name_their_labels_inline_or_as_a_list() {
         ["a", "b"]
     );
     assert!(form_labels("name: x\nbody: []\n").is_empty());
+    assert_eq!(
+        form_labels("labels: [bug, question] # applied on open\n"),
+        ["bug", "question"]
+    );
+    assert_eq!(form_labels("labels:\n  - bug # first\n"), ["bug"]);
 }
 
 #[test]
@@ -56,6 +61,10 @@ fn the_caller_line_is_found_in_a_job_or_a_step() {
     );
     assert_eq!(
         uses(&format!("steps:\n  - uses: {target}\n")).as_deref(),
+        Some(target)
+    );
+    assert_eq!(
+        uses(&format!("    uses: \"{target}\" # quoted\n")).as_deref(),
         Some(target)
     );
     assert_eq!(
@@ -71,6 +80,8 @@ fn manifests_map_to_their_ecosystems() {
     let cases = [
         (".github/workflows/ci.yml", Some("github-actions")),
         ("crates/a/Cargo.toml", Some("cargo")),
+        ("rust-toolchain.toml", Some("rust-toolchain")),
+        ("tools/x/rust-toolchain", Some("rust-toolchain")),
         ("package.json", Some("npm")),
         ("pyproject.toml", Some("pip")),
         ("setup.py", Some("pip")),

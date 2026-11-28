@@ -160,7 +160,7 @@ pub fn form_labels(form: &str) -> Vec<String> {
     let Some(rest) = lines.find_map(|line| line.strip_prefix("labels:")) else {
         return Vec::new();
     };
-    let rest = rest.trim();
+    let rest = strip_comment(rest).trim();
     if rest.is_empty() {
         lines
             .map_while(|line| line.trim().strip_prefix("- "))
@@ -176,8 +176,17 @@ pub fn form_labels(form: &str) -> Vec<String> {
     }
 }
 
+/// Drops a YAML comment, which starts at a `#` after whitespace.
+fn strip_comment(value: &str) -> &str {
+    value.split_once(" #").map_or(value, |(kept, _)| kept)
+}
+
+/// A YAML scalar without its comment, surrounding space and quotes.
 fn unquote(value: &str) -> String {
-    value.trim().trim_matches(['"', '\'']).to_owned()
+    strip_comment(value)
+        .trim()
+        .trim_matches(['"', '\''])
+        .to_owned()
 }
 
 /// The `uses:` value of the step or job that calls the attribution policy.
@@ -185,8 +194,8 @@ fn unquote(value: &str) -> String {
 pub fn uses(workflow: &str) -> Option<String> {
     workflow.lines().find_map(|line| {
         let line = line.trim().trim_start_matches('-').trim_start();
-        let value = line.strip_prefix("uses:")?.split_whitespace().next()?;
-        value.contains(CALLED).then(|| value.to_owned())
+        let value = unquote(line.strip_prefix("uses:")?);
+        value.contains(CALLED).then_some(value)
     })
 }
 
@@ -199,11 +208,15 @@ pub fn uses(workflow: &str) -> Option<String> {
 ///
 /// Fails when a page of the listing fails.
 pub fn list_repos(api: &dyn Api, owner: &str) -> Result<Vec<Value>, String> {
-    let own = get_json(api, "user").is_ok_and(|user| {
-        user["login"]
+    // Only a token that cannot name its user falls back to the public listing; any
+    // other failure stops the report rather than silently dropping private repositories.
+    let user = api.get("user", false)?;
+    let own = match user.status {
+        401 | 403 => false,
+        _ => json(&success(user, "user")?.body, "user")?["login"]
             .as_str()
-            .is_some_and(|login| login.eq_ignore_ascii_case(owner))
-    });
+            .is_some_and(|login| login.eq_ignore_ascii_case(owner)),
+    };
     let path = if own {
         "user/repos?affiliation=owner&per_page=100".to_owned()
     } else {
@@ -294,6 +307,7 @@ pub fn ecosystem(path: &str) -> Option<&'static str> {
     let name = path.rsplit('/').next().unwrap_or(path);
     match name {
         "Cargo.toml" => Some("cargo"),
+        "rust-toolchain" | "rust-toolchain.toml" => Some("rust-toolchain"),
         "package.json" => Some("npm"),
         "pyproject.toml" | "setup.py" | "Pipfile" => Some("pip"),
         "go.mod" => Some("gomod"),
@@ -320,7 +334,7 @@ pub fn configured_ecosystems(config: &str) -> BTreeSet<String> {
                 .trim_start()
                 .strip_prefix("package-ecosystem:")
         })
-        .map(|value| unquote(value.split('#').next().unwrap_or_default()))
+        .map(unquote)
         .collect()
 }
 
@@ -406,12 +420,12 @@ fn hook_status(files: &Tree, standard: &str) -> Status {
 fn required_status(api: &dyn Api, owner: &str, name: &str, branch: &str) -> Status {
     let mut contexts = BTreeSet::new();
     let mut readable = true;
-    match get_json(
+    match get_all(
         api,
-        &format!("repos/{owner}/{name}/rules/branches/{branch}"),
+        &format!("repos/{owner}/{name}/rules/branches/{branch}?per_page=100"),
     ) {
         Ok(rules) => {
-            for rule in rules.as_array().into_iter().flatten() {
+            for rule in &rules {
                 let checks = rule["parameters"]["required_status_checks"].as_array();
                 contexts.extend(
                     checks

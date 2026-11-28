@@ -106,7 +106,7 @@
     "status": 200,
     "body": "version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n  - package-ecosystem: \"pip\" # Python\n    directory: /\n"
   },
-  "repos/fixture-owner/.github/rules/branches/main": {
+  "repos/fixture-owner/.github/rules/branches/main?per_page=100": {
     "status": 200,
     "body": []
   },

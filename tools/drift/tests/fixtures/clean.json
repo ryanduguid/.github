@@ -126,12 +126,25 @@
     "status": 200,
     "body": "jobs:\n  policy:\n    steps:\n      - uses: fixture-owner/release-policy/.github/workflows/attribution-policy.yml@d7039efe6d8c441f1f213c674902909e80535599\n"
   },
-  "repos/fixture-owner/tidy/rules/branches/trunk": {
+  "repos/fixture-owner/tidy/rules/branches/trunk?per_page=100": {
     "status": 200,
+    "next": "repositories/7/rules/branches/trunk?per_page=100&page=2",
     "body": [
       {
         "type": "deletion"
-      },
+      }
+    ]
+  },
+  "repos/fixture-owner/tidy/branches/trunk/protection": {
+    "status": 404,
+    "body": {
+      "message": "Branch not protected",
+      "status": "404"
+    }
+  },
+  "repositories/7/rules/branches/trunk?per_page=100&page=2": {
+    "status": 200,
+    "body": [
       {
         "type": "required_status_checks",
         "parameters": {
@@ -143,12 +156,5 @@
         }
       }
     ]
-  },
-  "repos/fixture-owner/tidy/branches/trunk/protection": {
-    "status": 404,
-    "body": {
-      "message": "Branch not protected",
-      "status": "404"
-    }
   }
 }

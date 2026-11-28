@@ -248,3 +248,32 @@ fn usage_help_and_failures_have_their_exit_codes() {
         "drift-report: no fixture for user/repos?affiliation=owner&per_page=100\n"
     );
 }
+
+#[test]
+fn a_failed_user_lookup_stops_the_report_instead_of_dropping_private_repositories() {
+    let mut api = FakeApi::load("clean");
+    api.set("user", 500, &json!({ "message": "Server Error" }));
+    let (code, out, err) = run_with(&api, &[OWNER]);
+    assert_eq!((code, out.as_str()), (3, ""));
+    assert_eq!(err, "drift-report: GET user: HTTP 500\n");
+    api.set(
+        "user",
+        403,
+        &json!({ "message": "Resource not accessible by integration" }),
+    );
+    api.responses.insert(
+        "users/fixture-owner/repos?type=owner&per_page=100".to_owned(),
+        api.responses["user/repos?affiliation=owner&per_page=100&page=2"].clone(),
+    );
+    let report = build(&api, OWNER).expect("the public listing");
+    let names: Vec<&str> = report
+        .repositories
+        .iter()
+        .map(|repo| repo.name.as_str())
+        .collect();
+    assert_eq!(
+        names,
+        [".github"],
+        "a token that cannot name its user sees the public listing"
+    );
+}
