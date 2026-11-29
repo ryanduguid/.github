@@ -278,14 +278,80 @@ fn a_failed_user_lookup_stops_the_report_instead_of_dropping_private_repositorie
     );
 }
 
-/// The required-check item for `pinned-off` given its ruleset and protection answers.
-fn required(rules: (u16, Value), protection: (u16, Value)) -> Status {
+/// Adds a repository named `name` to the drift listing, answering as `pinned-off` does
+/// except that its caller file is `caller`.
+fn add_repo(api: &mut FakeApi, name: &str, caller: &str) {
+    let listing = "users/fixture-owner/repos?type=owner&per_page=100";
+    let mut repos: Value = serde_json::from_str(&api.responses[listing].body).expect("JSON");
+    repos
+        .as_array_mut()
+        .expect("listing")
+        .push(json!({ "name": name, "default_branch": "main", "fork": false, "archived": false }));
+    api.set(listing, 200, &repos);
+    let from = "repos/fixture-owner/pinned-off/";
+    let copies: Vec<(String, _)> = api
+        .responses
+        .iter()
+        .filter_map(|(path, response)| {
+            let rest = path.strip_prefix(from)?;
+            Some((
+                format!("repos/fixture-owner/{name}/{rest}"),
+                response.clone(),
+            ))
+        })
+        .collect();
+    api.responses.extend(copies);
+    let path = format!(
+        "repos/fixture-owner/{name}/contents/.github/workflows/no-ai-attribution.yml?ref=main"
+    );
+    api.set(&path, 200, &json!(caller));
+}
+
+#[test]
+fn only_the_hosting_repository_may_call_the_policy_locally() {
+    let local = "jobs:\n  a:\n    uses: ./.github/workflows/attribution-policy.yml\n";
+    let mut api = FakeApi::load("drift");
+    add_repo(&mut api, "release-policy", local);
+    add_repo(&mut api, "local-elsewhere", local);
+    let report = build(&api, OWNER).expect("report");
+    let caller = |name: &str| {
+        let repo = report.repositories.iter().find(|repo| repo.name == name);
+        repo.expect(name).items[2].clone()
+    };
+    assert_eq!(
+        caller("release-policy"),
+        Status::Accepted("hosts the policy and calls it locally".to_owned())
+    );
+    assert_eq!(
+        caller("local-elsewhere"),
+        Status::Drift("calls ./.github/workflows/attribution-policy.yml".to_owned())
+    );
+    assert!(markdown(&report).contains("| ok: hosts the policy and calls it locally |"));
+    let row = to_json(&report)["repositories"]
+        .as_array()
+        .expect("rows")
+        .iter()
+        .find(|repo| repo["name"] == "release-policy")
+        .expect("release-policy")["items"]["attribution_caller"]
+        .clone();
+    assert_eq!(
+        row,
+        json!({ "status": "ok", "detail": "hosts the policy and calls it locally" })
+    );
+}
+
+/// The required-check item for `pinned-off` given its ruleset, protection and (when
+/// given) public branch answers.
+fn required(rules: (u16, Value), protection: (u16, Value), branch: Option<(u16, Value)>) -> Status {
     let mut api = FakeApi::load("drift");
     let base = "repos/fixture-owner/pinned-off";
     let path = format!("{base}/rules/branches/main?per_page=100");
     api.set(&path, rules.0, &rules.1);
     let path = format!("{base}/branches/main/protection");
     api.set(&path, protection.0, &protection.1);
+    if let Some((status, body)) = branch {
+        api.set(&format!("{base}/branches/main"), status, &body);
+    }
     let report = build(&api, OWNER).expect("report");
     let repo = report
         .repositories
@@ -331,6 +397,41 @@ fn only_branch_not_protected_reads_as_not_required() {
     ];
     for (rules, protection, expected) in cases {
         let label = format!("{rules:?} {protection:?}");
-        assert_eq!(required(rules, protection), expected, "{label}");
+        assert_eq!(required(rules, protection, None), expected, "{label}");
     }
+}
+
+#[test]
+fn the_public_branch_answer_stands_in_for_unreadable_protection() {
+    let none = (200, json!([]));
+    let denied = message(403, "Resource not accessible by integration");
+    let contexts = |names: Value| json!({ "protected": true, "protection": { "required_status_checks": { "contexts": names } } });
+    let drift = Status::Drift("Attribution policy not required".to_owned());
+    let blind = unreadable("not readable with this token");
+    let cases = [
+        (
+            (200, contexts(json!(["build", "Attribution policy"]))),
+            ok(),
+        ),
+        ((200, contexts(json!(["build"]))), drift.clone()),
+        ((200, json!({ "protected": false })), drift),
+        ((200, json!({ "protected": true })), blind.clone()),
+        (
+            (200, json!({ "protected": true, "protection": {} })),
+            blind.clone(),
+        ),
+        (message(404, "Branch not found"), blind.clone()),
+        ((200, json!("not json")), blind),
+    ];
+    for (branch, expected) in cases {
+        let label = format!("{branch:?}");
+        let status = required(none.clone(), denied.clone(), Some(branch));
+        assert_eq!(status, expected, "{label}");
+    }
+    let rules_denied = required(
+        message(403, "Forbidden"),
+        denied,
+        Some((200, json!({ "protected": false }))),
+    );
+    assert_eq!(rules_denied, unreadable("not readable with this token"));
 }

@@ -88,6 +88,15 @@ fn the_caller_line_is_found_in_a_job_or_a_step() {
         )),
         None
     );
+    let local = "./.github/workflows/attribution-policy.yml";
+    assert_eq!(
+        uses(&format!("    uses: {local}\n")).as_deref(),
+        Some(local)
+    );
+    assert_eq!(
+        uses("    uses: o/r/.github/workflows/attribution-policy.yml.old@abc\n"),
+        None
+    );
 }
 
 #[test]
