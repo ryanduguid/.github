@@ -1,9 +1,8 @@
 #!/usr/bin/env bash
-# Cases for .githooks/commit-msg kept in this repository alone. The hook and
-# tests/test_commit_msg_hook.sh are byte-for-byte copies of release-policy's
-# (the hook workflow's parity job compares them), so cases added here, not
-# there, give each rule an accepted and a refused message and run every line
-# of the hook; tests/coverage/measure.sh holds that at 100%.
+# Cases for .githooks/commit-msg beyond tests/test_commit_msg_hook.sh: with
+# them each rule has an accepted and a refused message and every line of the
+# hook runs; tests/coverage/measure.sh holds that at 100%. release-policy
+# owns this file; ryanduguid/.github keeps a byte-for-byte copy.
 set -u
 
 HOOK=${1:-$(cd "$(dirname "$0")/.." && pwd)/.githooks/commit-msg}
