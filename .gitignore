@@ -1,2 +1,5 @@
 # Written by tests/coverage/measure.sh.
 /coverage/
+# Cargo builds of tools/drift.
+/tools/drift/target/
+/tools/drift/drift.lcov

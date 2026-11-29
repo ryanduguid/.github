@@ -1,0 +1,197 @@
+[
+  {
+    "name": "caller-unread",
+    "drift": true,
+    "items": {
+      "labels": {
+        "status": "ok"
+      },
+      "dependabot": {
+        "status": "drift",
+        "detail": "missing"
+      },
+      "attribution_caller": {
+        "status": "unreadable",
+        "detail": "GET repos/fixture-owner/caller-unread/contents/.github/workflows/no-ai-attribution.yml?ref=main: HTTP 404"
+      },
+      "commit_hook": {
+        "status": "ok"
+      },
+      "required_check": {
+        "status": "unreadable",
+        "detail": "not readable with this token"
+      }
+    }
+  },
+  {
+    "name": "empty",
+    "drift": true,
+    "items": {
+      "labels": {
+        "status": "drift",
+        "detail": "bug missing; enhancement missing; question missing"
+      },
+      "dependabot": {
+        "status": "drift",
+        "detail": "empty repository"
+      },
+      "attribution_caller": {
+        "status": "drift",
+        "detail": "empty repository"
+      },
+      "commit_hook": {
+        "status": "drift",
+        "detail": "empty repository"
+      },
+      "required_check": {
+        "status": "unreadable",
+        "detail": "not readable with this token"
+      }
+    }
+  },
+  {
+    "name": "huge",
+    "drift": false,
+    "items": {
+      "labels": {
+        "status": "ok"
+      },
+      "dependabot": {
+        "status": "unreadable",
+        "detail": "tree too large to list"
+      },
+      "attribution_caller": {
+        "status": "unreadable",
+        "detail": "tree too large to list"
+      },
+      "commit_hook": {
+        "status": "unreadable",
+        "detail": "tree too large to list"
+      },
+      "required_check": {
+        "status": "unreadable",
+        "detail": "not readable with this token"
+      }
+    }
+  },
+  {
+    "name": "labels-off",
+    "drift": true,
+    "items": {
+      "labels": {
+        "status": "drift",
+        "detail": "bug: colour d73a4a not 990024, description differs; question missing"
+      },
+      "dependabot": {
+        "status": "drift",
+        "detail": "missing"
+      },
+      "attribution_caller": {
+        "status": "drift",
+        "detail": "missing"
+      },
+      "commit_hook": {
+        "status": "drift",
+        "detail": "missing"
+      },
+      "required_check": {
+        "status": "unreadable",
+        "detail": "not readable with this token"
+      }
+    }
+  },
+  {
+    "name": "no-call",
+    "drift": true,
+    "items": {
+      "labels": {
+        "status": "ok"
+      },
+      "dependabot": {
+        "status": "ok"
+      },
+      "attribution_caller": {
+        "status": "drift",
+        "detail": "calls no attribution policy"
+      },
+      "commit_hook": {
+        "status": "ok"
+      },
+      "required_check": {
+        "status": "ok"
+      }
+    }
+  },
+  {
+    "name": "other-target",
+    "drift": true,
+    "items": {
+      "labels": {
+        "status": "ok"
+      },
+      "dependabot": {
+        "status": "ok"
+      },
+      "attribution_caller": {
+        "status": "drift",
+        "detail": "calls someone-else/release-policy/.github/workflows/attribution-policy.yml"
+      },
+      "commit_hook": {
+        "status": "ok"
+      },
+      "required_check": {
+        "status": "ok"
+      }
+    }
+  },
+  {
+    "name": "pinned-off",
+    "drift": true,
+    "items": {
+      "labels": {
+        "status": "ok"
+      },
+      "dependabot": {
+        "status": "drift",
+        "detail": "no cargo entry; no docker entry; no rust-toolchain entry"
+      },
+      "attribution_caller": {
+        "status": "drift",
+        "detail": "pinned to 0123456789ab, standard d7039efe6d8c"
+      },
+      "commit_hook": {
+        "status": "drift",
+        "detail": "blob abcdef012345 differs"
+      },
+      "required_check": {
+        "status": "drift",
+        "detail": "Attribution policy not required"
+      }
+    }
+  },
+  {
+    "name": "unpinned",
+    "drift": true,
+    "items": {
+      "labels": {
+        "status": "unreadable",
+        "detail": "GET repos/fixture-owner/unpinned/labels?per_page=100: HTTP 500"
+      },
+      "dependabot": {
+        "status": "unreadable",
+        "detail": "GET repos/fixture-owner/unpinned/contents/.github/dependabot.yml?ref=main: HTTP 404"
+      },
+      "attribution_caller": {
+        "status": "drift",
+        "detail": "not pinned by SHA (main)"
+      },
+      "commit_hook": {
+        "status": "ok"
+      },
+      "required_check": {
+        "status": "drift",
+        "detail": "Attribution policy not required"
+      }
+    }
+  }
+]

@@ -17,7 +17,7 @@
 [![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16648/badge)](https://www.bestpractices.dev/projects/16648)<br>
 [![licence: CC BY 4.0](.github/assets/badges/licence.svg)](LICENSE)
 
-[What a repository inherits](#what-a-repository-inherits) · [Scorecard badges](#scorecard-badges) · [What this repository keeps](#what-this-repository-keeps-to-itself) · [Licence](#licence)
+[What a repository inherits](#what-a-repository-inherits) · [Scorecard badges](#scorecard-badges) · [Drift report](#drift-report) · [What this repository keeps](#what-this-repository-keeps-to-itself) · [Licence](#licence)
 
 </div>
 
@@ -76,6 +76,38 @@ repository's `badges` branch. GitHub's image proxy times out on Shields.io, so
 from Shields.io once a day and commits any change to that branch as a single
 replacement commit. A repository with no score keeps its last badge and fails
 the run. To give a new repository a badge, add it to the list in that workflow.
+
+## Drift report
+
+`tools/drift` is a read-only Rust tool that lists which of an owner's
+repositories, forks and archived ones aside, differ from the standard this
+repository sets:
+
+| Column | Standard |
+| --- | --- |
+| Labels | Each label an issue form here applies, with the name, colour and description this repository gives it. |
+| Dependabot | `.github/dependabot.yml` exists and has an entry for each ecosystem whose manifests are in the tree, skipping test fixtures and vendored code. |
+| Attribution caller | `.github/workflows/no-ai-attribution.yml` calls the attribution policy at the same commit SHA as this repository's caller. |
+| Commit hook | `.githooks/commit-msg` is the same Git blob as this repository's. |
+| Required check | The default branch requires `Attribution policy`, through a ruleset or branch protection. |
+
+```sh
+cd tools/drift
+cargo run --release -- ryanduguid --json drift.json
+```
+
+It prints a Markdown table, writes JSON with `--json` and exits 0; with
+`--fail-on-drift` it exits 1 when any repository drifts. It sends GET requests
+only, through the `gh` CLI, which uses `GH_TOKEN`, `GITHUB_TOKEN` or its stored
+login.
+
+The `Drift report` workflow runs it every Monday and on demand, writing the
+table to the job summary and the JSON to an artefact. Its job token reads public
+repositories only, and cannot read branch protection, so a required check set
+there shows as 'not readable with this token'. A fine-grained token with read
+access to every repository's contents and administration would add the private
+repositories and those checks; the workflow would need it stored as a secret and
+passed as `GH_TOKEN`.
 
 ## What this repository keeps to itself
 

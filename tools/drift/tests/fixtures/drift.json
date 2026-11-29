@@ -1,0 +1,451 @@
+{
+  "user": {
+    "status": 401,
+    "body": {
+      "message": "Bad credentials"
+    }
+  },
+  "users/fixture-owner/repos?type=owner&per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "pinned-off",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "labels-off",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "unpinned",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "other-target",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "no-call",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "caller-unread",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "huge",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      },
+      {
+        "name": "empty",
+        "default_branch": "main",
+        "fork": false,
+        "archived": false
+      }
+    ]
+  },
+  "repos/fixture-owner/labels-off/labels?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "bug",
+        "color": "d73a4a",
+        "description": "Broken"
+      },
+      {
+        "name": "enhancement",
+        "color": "66023c",
+        "description": "New feature or request"
+      }
+    ]
+  },
+  "repos/fixture-owner/labels-off/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {
+          "path": "README.md",
+          "type": "blob",
+          "sha": "1111111111111111111111111111111111111111"
+        }
+      ]
+    }
+  },
+  "repos/fixture-owner/labels-off/rules/branches/main?per_page=100": {
+    "status": 403,
+    "body": {
+      "message": "Resource not accessible by integration"
+    }
+  },
+  "repos/fixture-owner/labels-off/branches/main/protection": {
+    "status": 403,
+    "body": {
+      "message": "Resource not accessible by integration"
+    }
+  },
+  "repos/fixture-owner/pinned-off/labels?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "bug",
+        "color": "990024",
+        "description": "Something isn't working"
+      },
+      {
+        "name": "enhancement",
+        "color": "66023C",
+        "description": "New feature or request"
+      },
+      {
+        "name": "question",
+        "color": "E5E4E2",
+        "description": "Further information is requested"
+      }
+    ]
+  },
+  "repos/fixture-owner/pinned-off/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {
+          "path": ".github/dependabot.yml",
+          "type": "blob",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        {
+          "path": ".github/workflows/no-ai-attribution.yml",
+          "type": "blob",
+          "sha": "3333333333333333333333333333333333333333"
+        },
+        {
+          "path": ".githooks/commit-msg",
+          "type": "blob",
+          "sha": "abcdef0123456789abcdef0123456789abcdef01"
+        },
+        {
+          "path": "Cargo.toml",
+          "type": "blob",
+          "sha": "4444444444444444444444444444444444444444"
+        },
+        {
+          "path": "docker/Dockerfile.dev",
+          "type": "blob",
+          "sha": "5555555555555555555555555555555555555555"
+        },
+        {
+          "path": "requirements.txt",
+          "type": "blob",
+          "sha": "6666666666666666666666666666666666666666"
+        },
+        {
+          "path": "rust-toolchain.toml",
+          "type": "blob",
+          "sha": "7777777777777777777777777777777777777777"
+        }
+      ]
+    }
+  },
+  "repos/fixture-owner/pinned-off/contents/.github/dependabot.yml?ref=main": {
+    "status": 200,
+    "body": "version: 2\nupdates:\n  - package-ecosystem: github-actions\n  - package-ecosystem: pip\n"
+  },
+  "repos/fixture-owner/pinned-off/contents/.github/workflows/no-ai-attribution.yml?ref=main": {
+    "status": 200,
+    "body": "jobs:\n  policy:\n    uses: fixture-owner/release-policy/.github/workflows/attribution-policy.yml@0123456789abcdef0123456789abcdef01234567\n"
+  },
+  "repos/fixture-owner/pinned-off/rules/branches/main?per_page=100": {
+    "status": 200,
+    "body": []
+  },
+  "repos/fixture-owner/pinned-off/branches/main/protection": {
+    "status": 404,
+    "body": {
+      "message": "Branch not protected"
+    }
+  },
+  "repos/fixture-owner/unpinned/labels?per_page=100": {
+    "status": 500,
+    "body": {
+      "message": "Server Error"
+    }
+  },
+  "repos/fixture-owner/unpinned/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {
+          "path": ".github/dependabot.yml",
+          "type": "blob",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        {
+          "path": ".github/workflows/no-ai-attribution.yml",
+          "type": "blob",
+          "sha": "3333333333333333333333333333333333333333"
+        },
+        {
+          "path": ".githooks/commit-msg",
+          "type": "blob",
+          "sha": "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d"
+        }
+      ]
+    }
+  },
+  "repos/fixture-owner/unpinned/contents/.github/dependabot.yml?ref=main": {
+    "status": 404,
+    "body": "404: Not Found"
+  },
+  "repos/fixture-owner/unpinned/contents/.github/workflows/no-ai-attribution.yml?ref=main": {
+    "status": 200,
+    "body": "jobs:\n  policy:\n    uses: fixture-owner/release-policy/.github/workflows/attribution-policy.yml@main\n"
+  },
+  "repos/fixture-owner/unpinned/rules/branches/main?per_page=100": {
+    "status": 200,
+    "body": []
+  },
+  "repos/fixture-owner/unpinned/branches/main/protection": {
+    "status": 200,
+    "body": {
+      "required_status_checks": {
+        "contexts": [
+          "build"
+        ]
+      }
+    }
+  },
+  "repos/fixture-owner/other-target/labels?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "bug",
+        "color": "990024",
+        "description": "Something isn't working"
+      },
+      {
+        "name": "enhancement",
+        "color": "66023C",
+        "description": "New feature or request"
+      },
+      {
+        "name": "question",
+        "color": "E5E4E2",
+        "description": "Further information is requested"
+      }
+    ]
+  },
+  "repos/fixture-owner/other-target/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {
+          "path": ".github/dependabot.yml",
+          "type": "blob",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        {
+          "path": ".github/workflows/no-ai-attribution.yml",
+          "type": "blob",
+          "sha": "3333333333333333333333333333333333333333"
+        },
+        {
+          "path": ".githooks/commit-msg",
+          "type": "blob",
+          "sha": "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d"
+        }
+      ]
+    }
+  },
+  "repos/fixture-owner/other-target/contents/.github/dependabot.yml?ref=main": {
+    "status": 200,
+    "body": "updates:\n  - package-ecosystem: github-actions\n"
+  },
+  "repos/fixture-owner/other-target/contents/.github/workflows/no-ai-attribution.yml?ref=main": {
+    "status": 200,
+    "body": "jobs:\n  policy:\n    uses: someone-else/release-policy/.github/workflows/attribution-policy.yml@d7039efe6d8c441f1f213c674902909e80535599\n"
+  },
+  "repos/fixture-owner/other-target/rules/branches/main?per_page=100": {
+    "status": 404,
+    "body": {
+      "message": "Not Found"
+    }
+  },
+  "repos/fixture-owner/other-target/branches/main/protection": {
+    "status": 200,
+    "body": {
+      "required_status_checks": {
+        "contexts": [
+          "Attribution policy"
+        ]
+      }
+    }
+  },
+  "repos/fixture-owner/no-call/labels?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "bug",
+        "color": "990024",
+        "description": "Something isn't working"
+      },
+      {
+        "name": "enhancement",
+        "color": "66023C",
+        "description": "New feature or request"
+      },
+      {
+        "name": "question",
+        "color": "E5E4E2",
+        "description": "Further information is requested"
+      }
+    ]
+  },
+  "repos/fixture-owner/no-call/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {
+          "path": ".github/dependabot.yml",
+          "type": "blob",
+          "sha": "2222222222222222222222222222222222222222"
+        },
+        {
+          "path": ".github/workflows/no-ai-attribution.yml",
+          "type": "blob",
+          "sha": "3333333333333333333333333333333333333333"
+        },
+        {
+          "path": ".githooks/commit-msg",
+          "type": "blob",
+          "sha": "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d"
+        }
+      ]
+    }
+  },
+  "repos/fixture-owner/no-call/contents/.github/dependabot.yml?ref=main": {
+    "status": 200,
+    "body": "updates:\n  - package-ecosystem: github-actions\n"
+  },
+  "repos/fixture-owner/no-call/contents/.github/workflows/no-ai-attribution.yml?ref=main": {
+    "status": 200,
+    "body": "on: push\njobs: {}\n"
+  },
+  "repos/fixture-owner/no-call/rules/branches/main?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "type": "required_status_checks",
+        "parameters": {
+          "required_status_checks": [
+            {
+              "context": "Attribution policy"
+            }
+          ]
+        }
+      }
+    ]
+  },
+  "repos/fixture-owner/no-call/branches/main/protection": {
+    "status": 404,
+    "body": {
+      "message": "Not Found"
+    }
+  },
+  "repos/fixture-owner/caller-unread/labels?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "bug",
+        "color": "990024",
+        "description": "Something isn't working"
+      },
+      {
+        "name": "enhancement",
+        "color": "66023C",
+        "description": "New feature or request"
+      },
+      {
+        "name": "question",
+        "color": "E5E4E2",
+        "description": "Further information is requested"
+      }
+    ]
+  },
+  "repos/fixture-owner/caller-unread/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": false,
+      "tree": [
+        {
+          "path": ".github/workflows/no-ai-attribution.yml",
+          "type": "blob",
+          "sha": "3333333333333333333333333333333333333333"
+        },
+        {
+          "path": ".githooks/commit-msg",
+          "type": "blob",
+          "sha": "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d"
+        }
+      ]
+    }
+  },
+  "repos/fixture-owner/caller-unread/contents/.github/workflows/no-ai-attribution.yml?ref=main": {
+    "status": 404,
+    "body": "404: Not Found"
+  },
+  "repos/fixture-owner/huge/labels?per_page=100": {
+    "status": 200,
+    "body": [
+      {
+        "name": "bug",
+        "color": "990024",
+        "description": "Something isn't working"
+      },
+      {
+        "name": "enhancement",
+        "color": "66023C",
+        "description": "New feature or request"
+      },
+      {
+        "name": "question",
+        "color": "E5E4E2",
+        "description": "Further information is requested"
+      }
+    ]
+  },
+  "repos/fixture-owner/huge/git/trees/main?recursive=1": {
+    "status": 200,
+    "body": {
+      "truncated": true,
+      "tree": []
+    }
+  },
+  "repos/fixture-owner/empty/labels?per_page=100": {
+    "status": 200,
+    "body": []
+  },
+  "repos/fixture-owner/empty/git/trees/main?recursive=1": {
+    "status": 409,
+    "body": {
+      "message": "Git Repository is empty."
+    }
+  }
+}
