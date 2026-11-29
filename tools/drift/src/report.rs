@@ -19,6 +19,7 @@ pub const ITEMS: [(&str, &str); 5] = [
 fn cell(status: &Status) -> String {
     match status {
         Status::Ok => "ok".to_owned(),
+        Status::Accepted(detail) => format!("ok: {detail}"),
         Status::Drift(detail) | Status::Unreadable(detail) => detail.replace('|', "\\|"),
     }
 }
@@ -49,6 +50,7 @@ pub fn markdown(report: &Report) -> String {
 fn status_json(status: &Status) -> Value {
     match status {
         Status::Ok => json!({ "status": "ok" }),
+        Status::Accepted(detail) => json!({ "status": "ok", "detail": detail }),
         Status::Drift(detail) => json!({ "status": "drift", "detail": detail }),
         Status::Unreadable(detail) => json!({ "status": "unreadable", "detail": detail }),
     }
