@@ -176,9 +176,21 @@ pub fn form_labels(form: &str) -> Vec<String> {
     }
 }
 
-/// Drops a YAML comment, which starts at a `#` after whitespace.
+/// Drops a YAML comment: a `#` after a space or tab (or at the start), outside quotes.
 fn strip_comment(value: &str) -> &str {
-    value.split_once(" #").map_or(value, |(kept, _)| kept)
+    let mut quote = None;
+    let mut previous = ' ';
+    for (index, character) in value.char_indices() {
+        match quote {
+            Some(open) if character == open => quote = None,
+            Some(_) => {}
+            None if character == '"' || character == '\'' => quote = Some(character),
+            None if character == '#' && previous.is_whitespace() => return &value[..index],
+            None => {}
+        }
+        previous = character;
+    }
+    value
 }
 
 /// A YAML scalar without its comment, surrounding space and quotes.

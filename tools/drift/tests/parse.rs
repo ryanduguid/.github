@@ -50,6 +50,11 @@ fn forms_name_their_labels_inline_or_as_a_list() {
         ["bug", "question"]
     );
     assert_eq!(form_labels("labels:\n  - bug # first\n"), ["bug"]);
+    assert_eq!(
+        form_labels("labels: [\"bug #urgent\", 'it''s #2']\t# quoted hashes stay\n"),
+        ["bug #urgent", "it''s #2"]
+    );
+    assert_eq!(form_labels("labels: # none inline\n  - a\n"), ["a"]);
 }
 
 #[test]
@@ -107,6 +112,10 @@ fn manifests_map_to_their_ecosystems() {
 
 #[test]
 fn dependabot_ecosystems_are_read_from_each_entry() {
+    let tabbed: Vec<String> = configured_ecosystems("  - package-ecosystem: cargo\t# note\n")
+        .into_iter()
+        .collect();
+    assert_eq!(tabbed, ["cargo"]);
     let config = "updates:\n  - package-ecosystem: \"npm\" # web\n    directory: /\n  -   package-ecosystem: 'cargo'\n";
     let found: Vec<String> = configured_ecosystems(config).into_iter().collect();
     assert_eq!(found, ["cargo", "npm"]);
