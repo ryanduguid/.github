@@ -3,7 +3,7 @@ mod common;
 use common::{FakeApi, OWNER};
 use drift_report::report::{Args, Parser, markdown, run, to_json};
 use drift_report::{Label, Standard, Status, build, load_standard};
-use serde_json::json;
+use serde_json::{Value, json};
 
 const PIN: &str = "fixture-owner/release-policy/.github/workflows/attribution-policy.yml@d7039efe6d8c441f1f213c674902909e80535599";
 const HOOK_BLOB: &str = "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d";
@@ -276,4 +276,61 @@ fn a_failed_user_lookup_stops_the_report_instead_of_dropping_private_repositorie
         [".github"],
         "a token that cannot name its user sees the public listing"
     );
+}
+
+/// The required-check item for `pinned-off` given its ruleset and protection answers.
+fn required(rules: (u16, Value), protection: (u16, Value)) -> Status {
+    let mut api = FakeApi::load("drift");
+    let base = "repos/fixture-owner/pinned-off";
+    let path = format!("{base}/rules/branches/main?per_page=100");
+    api.set(&path, rules.0, &rules.1);
+    let path = format!("{base}/branches/main/protection");
+    api.set(&path, protection.0, &protection.1);
+    let report = build(&api, OWNER).expect("report");
+    let repo = report
+        .repositories
+        .iter()
+        .find(|repo| repo.name == "pinned-off");
+    repo.expect("pinned-off").items[4].clone()
+}
+
+fn message(status: u16, text: &str) -> (u16, Value) {
+    (status, json!({ "message": text }))
+}
+
+#[test]
+fn only_branch_not_protected_reads_as_not_required() {
+    let none = (200, json!([]));
+    let check = json!([{ "context": "Attribution policy" }]);
+    let rule = json!([{ "parameters": { "required_status_checks": check } }]);
+    let protected = json!({ "required_status_checks": { "contexts": ["Attribution policy"] } });
+    let drift = Status::Drift("Attribution policy not required".to_owned());
+    let blind = unreadable("not readable with this token");
+    let not_protected = message(404, "Branch not protected");
+    let cases = [
+        (none.clone(), not_protected.clone(), drift),
+        (none.clone(), (200, protected), ok()),
+        (none.clone(), message(404, "Not Found"), blind.clone()),
+        (
+            none.clone(),
+            message(403, "Resource not accessible by integration"),
+            blind.clone(),
+        ),
+        (
+            none.clone(),
+            (404, json!("Branch not protected")),
+            blind.clone(),
+        ),
+        (none, message(500, "Branch not protected"), blind.clone()),
+        (message(403, "Forbidden"), not_protected, blind),
+        (
+            (200, rule),
+            message(403, "Must have admin rights to Repository."),
+            ok(),
+        ),
+    ];
+    for (rules, protection, expected) in cases {
+        let label = format!("{rules:?} {protection:?}");
+        assert_eq!(required(rules, protection), expected, "{label}");
+    }
 }

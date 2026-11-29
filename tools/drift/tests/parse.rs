@@ -58,6 +58,16 @@ fn forms_name_their_labels_inline_or_as_a_list() {
 }
 
 #[test]
+fn an_escaped_double_quote_does_not_end_the_scalar() {
+    assert_eq!(
+        form_labels("labels: [\"a \\\" #b\", \"c\\\\\"] # d\n"),
+        ["a \\\" #b", "c\\\\"]
+    );
+    assert_eq!(form_labels("labels:\n  - \"a \\\" #b\"\n"), ["a \\\" #b"]);
+    assert_eq!(form_labels("labels:\n  - 'a \\' # b\n"), ["a \\"]);
+}
+
+#[test]
 fn the_caller_line_is_found_in_a_job_or_a_step() {
     let target = "o/release-policy/.github/workflows/attribution-policy.yml@abc";
     assert_eq!(

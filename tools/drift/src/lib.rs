@@ -177,11 +177,15 @@ pub fn form_labels(form: &str) -> Vec<String> {
 }
 
 /// Drops a YAML comment: a `#` after a space or tab (or at the start), outside quotes.
+/// Inside double quotes a backslash escapes the next character.
 fn strip_comment(value: &str) -> &str {
     let mut quote = None;
     let mut previous = ' ';
+    let mut escaped = false;
     for (index, character) in value.char_indices() {
         match quote {
+            Some(_) if escaped => escaped = false,
+            Some('"') if character == '\\' => escaped = true,
             Some(open) if character == open => quote = None,
             Some(_) => {}
             None if character == '"' || character == '\'' => quote = Some(character),
