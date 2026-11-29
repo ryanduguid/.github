@@ -97,17 +97,23 @@ cargo run --release -- ryanduguid --json drift.json
 ```
 
 It prints a Markdown table, writes JSON with `--json` and exits 0; with
-`--fail-on-drift` it exits 1 when any repository drifts. It sends GET requests
+`--fail-on-drift` it exits 1 when any repository drifts. It exits 2 on a usage
+error and 3 when no report could be made. It sends GET requests
 only, through the `gh` CLI, which uses `GH_TOKEN`, `GITHUB_TOKEN` or its stored
 login.
 
 The `Drift report` workflow runs it every Monday and on demand, writing the
 table to the job summary and the JSON to an artefact. Its job token reads public
-repositories only, and cannot read branch protection, so a required check set
-there shows as 'not readable with this token'. A fine-grained token with read
-access to every repository's contents and administration would add the private
-repositories and those checks; the workflow would need it stored as a secret and
-passed as `GH_TOKEN`.
+repositories only. Branch protection's own endpoint needs administration read, so
+the tool falls back to the public branch answer, which lists the checks
+protection requires; an answer it cannot read shows as 'not readable with this
+token', never as 'not required'. A fine-grained token with read access to every
+repository's contents and administration would add the private repositories;
+the workflow would need it stored as a secret and passed as `GH_TOKEN`.
+
+The repository that hosts the attribution policy can call it only locally, as
+`./.github/workflows/attribution-policy.yml`; its row reads 'ok: hosts the
+policy and calls it locally'.
 
 ## What this repository keeps to itself
 

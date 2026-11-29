@@ -15,7 +15,7 @@ pub const HOOK: &str = ".githooks/commit-msg";
 /// The workflow that calls the shared attribution policy.
 pub const CALLER: &str = ".github/workflows/no-ai-attribution.yml";
 /// The reusable workflow the caller pins.
-const CALLED: &str = "/attribution-policy.yml@";
+const CALLED: &str = "/attribution-policy.yml";
 /// The status check the attribution caller reports, required on each default branch.
 pub const REQUIRED_CHECK: &str = "Attribution policy";
 /// The repository that sets the standard.
@@ -44,6 +44,8 @@ pub struct Standard {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum Status {
     Ok,
+    /// Satisfied in a form other than the standard's, for the reason given.
+    Accepted(String),
     Drift(String),
     Unreadable(String),
 }
@@ -211,7 +213,10 @@ pub fn uses(workflow: &str) -> Option<String> {
     workflow.lines().find_map(|line| {
         let line = line.trim().trim_start_matches('-').trim_start();
         let value = unquote(line.strip_prefix("uses:")?);
-        value.contains(CALLED).then_some(value)
+        let target = value
+            .rsplit_once('@')
+            .map_or(value.as_str(), |(target, _)| target);
+        target.ends_with(CALLED).then_some(value)
     })
 }
 
@@ -258,7 +263,7 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
             let read = |path: &str| get_raw(api, &contents(owner, &name, path, &branch));
             [
                 dependabot_status(&files, read),
-                caller_status(&files, &standard.caller, read),
+                caller_status(&files, &standard.caller, &format!("{owner}/{name}/"), read),
                 hook_status(&files, &standard.hook),
             ]
         }
@@ -390,9 +395,12 @@ fn short(sha: &str) -> &str {
     sha.get(..12).unwrap_or(sha)
 }
 
+/// `home` is the checked repository's `owner/name/`: the repository that hosts the
+/// policy can only call it locally, as `./<path>`, so that call satisfies the standard.
 fn caller_status(
     files: &Tree,
     standard: &str,
+    home: &str,
     read: impl Fn(&str) -> Result<String, String>,
 ) -> Status {
     if !files.contains_key(CALLER) {
@@ -409,6 +417,11 @@ fn caller_status(
     let (target, reference) = found.rsplit_once('@').unwrap_or((&found, ""));
     if found == standard {
         Status::Ok
+    } else if found
+        .strip_prefix("./")
+        .is_some_and(|path| want_target.strip_prefix(home) == Some(path))
+    {
+        Status::Accepted("hosts the policy and calls it locally".to_owned())
     } else if target != want_target {
         Status::Drift(format!("calls {target}"))
     } else if is_sha(reference) {
@@ -430,9 +443,42 @@ fn hook_status(files: &Tree, standard: &str) -> Status {
     }
 }
 
+/// A response's status and JSON body, or `None` when it failed or is not JSON.
+fn read_json(api: &dyn Api, path: &str) -> Option<(u16, Value)> {
+    let response = api.get(path, false).ok()?;
+    Some((response.status, json(&response.body, path).ok()?))
+}
+
+/// The contexts the default branch's protection requires, or `None` when no answer
+/// can be read. The protection endpoint needs admin read; the public branch answer
+/// carries the same contexts without it.
+fn protection_contexts(
+    api: &dyn Api,
+    owner: &str,
+    name: &str,
+    branch: &str,
+) -> Option<Vec<String>> {
+    let base = format!("repos/{owner}/{name}/branches/{branch}");
+    match read_json(api, &format!("{base}/protection")) {
+        Some((200, protection)) => {
+            let checks = protection["required_status_checks"]["contexts"].as_array();
+            return Some(checks.into_iter().flatten().map(text).collect());
+        }
+        Some((404, body)) if body["message"] == "Branch not protected" => return Some(Vec::new()),
+        _ => {}
+    }
+    match read_json(api, &base)? {
+        (200, body) if body["protected"] == false => Some(Vec::new()),
+        (200, body) => body["protection"]["required_status_checks"]["contexts"]
+            .as_array()
+            .map(|checks| checks.iter().map(text).collect()),
+        _ => None,
+    }
+}
+
 /// Whether the default branch requires the attribution check, from its rulesets and
-/// its branch protection. Branch protection needs admin read; without it, a check
-/// the rulesets do not require is reported as not readable.
+/// its branch protection. A check neither source shows, when either cannot be read,
+/// is reported as not readable rather than not required.
 fn required_status(api: &dyn Api, owner: &str, name: &str, branch: &str) -> Status {
     let mut contexts = BTreeSet::new();
     let mut readable = true;
@@ -453,17 +499,9 @@ fn required_status(api: &dyn Api, owner: &str, name: &str, branch: &str) -> Stat
         }
         Err(_) => readable = false,
     }
-    let path = format!("repos/{owner}/{name}/branches/{branch}/protection");
-    match api
-        .get(&path, false)
-        .map(|response| (response.status, json(&response.body, &path)))
-    {
-        Ok((200, Ok(protection))) => {
-            let checks = protection["required_status_checks"]["contexts"].as_array();
-            contexts.extend(checks.into_iter().flatten().map(text));
-        }
-        Ok((404, Ok(body))) if body["message"] == "Branch not protected" => {}
-        _ => readable = false,
+    match protection_contexts(api, owner, name, branch) {
+        Some(found) => contexts.extend(found),
+        None => readable = false,
     }
     if contexts.contains(REQUIRED_CHECK) {
         Status::Ok
