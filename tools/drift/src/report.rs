@@ -28,6 +28,7 @@ fn escape_cell(text: &str) -> String {
             ch if ch.is_control() || crate::binaries::is_format(ch) => {
                 let _ = write!(out, "\\u{{{:x}}}", ch as u32);
             }
+            '&' => out.push_str("&amp;"),
             '\\' | '|' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' => {
                 out.push('\\');
                 out.push(ch);

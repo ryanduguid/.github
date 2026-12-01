@@ -650,10 +650,23 @@ fn markdown_escapes_control_format_and_delimiter_characters() {
         row,
         format!("| tidy | ok | ok | ok | ok | ok | {expected} |")
     );
-    report.repositories[1].items[5] = Status::Accepted("ok|note*1\nline2".to_owned());
+    report.repositories[1].items[5] = Status::Accepted("ok|note*1&lrm;\nline2".to_owned());
     assert!(
-        markdown(&report).contains("| tidy | ok | ok | ok | ok | ok | ok: ok\\|note\\*1\\nline2 |")
+        markdown(&report)
+            .contains("| tidy | ok | ok | ok | ok | ok | ok: ok\\|note\\*1&amp;lrm;\\nline2 |")
     );
+    let entities = build(
+        &tidy_api(&[blob("bidi/&#x202e;a&lrm;b.png", None)], &[]),
+        OWNER,
+    )
+    .expect("report");
+    let entity_row = markdown(&entities)
+        .lines()
+        .find(|line| line.starts_with("| tidy |"))
+        .expect("tidy row")
+        .to_owned();
+    assert!(entity_row.contains("bidi/BINARIES.md missing (&amp;#x202e;a&amp;lrm;b.png)"));
+    assert!(!entity_row.contains("&#x202e;") && !entity_row.contains("&lrm;"));
 }
 
 #[test]
