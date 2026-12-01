@@ -55,16 +55,21 @@ fn clean_repositories_report_no_drift_across_pages() {
         "forks and archived repositories are skipped"
     );
     for repo in &report.repositories {
-        assert_eq!(repo.items, [ok(), ok(), ok(), ok(), ok()], "{}", repo.name);
+        assert_eq!(
+            repo.items,
+            [ok(), ok(), ok(), ok(), ok(), ok()],
+            "{}",
+            repo.name
+        );
         assert!(!repo.drifts());
     }
     assert_eq!(
         markdown(&report),
         "## Drift from fixture-owner/.github\n\n0 of 2 repositories drift from the standard.\n\n\
-         | Repository | Labels | Dependabot | Attribution caller | Commit hook | Required check |\n\
-         | --- | --- | --- | --- | --- | --- |\n\
-         | .github | ok | ok | ok | ok | ok |\n\
-         | tidy | ok | ok | ok | ok | ok |\n"
+         | Repository | Labels | Dependabot | Attribution caller | Commit hook | Required check | Declared binaries |\n\
+         | --- | --- | --- | --- | --- | --- | --- |\n\
+         | .github | ok | ok | ok | ok | ok | ok |\n\
+         | tidy | ok | ok | ok | ok | ok | ok |\n"
     );
 }
 
@@ -84,6 +89,7 @@ fn each_kind_of_drift_is_reported() {
         .find(|repo| repo.name == "huge")
         .expect("huge");
     assert_eq!(huge.items[1], unreadable("tree too large to list"));
+    assert_eq!(huge.items[5], unreadable("tree too large to list"));
     assert!(!huge.drifts(), "an unreadable item is not drift");
     assert!(markdown(&report).contains("7 of 8 repositories drift"));
 }
@@ -434,4 +440,128 @@ fn the_public_branch_answer_stands_in_for_unreadable_protection() {
         Some((200, json!({ "protected": false }))),
     );
     assert_eq!(rules_denied, unreadable("not readable with this token"));
+}
+
+fn tidy_with_tree(entries: &[Value], manifests: &[(&str, u16, Value)]) -> Status {
+    let mut api = FakeApi::load("clean");
+    let tree_path = "repos/fixture-owner/tidy/git/trees/trunk?recursive=1";
+    let mut body: Value = serde_json::from_str(&api.responses[tree_path].body).expect("tree");
+    body["tree"]
+        .as_array_mut()
+        .expect("array")
+        .extend_from_slice(entries);
+    api.set(tree_path, 200, &body);
+    for (path, status, content) in manifests {
+        api.set(
+            &format!("repos/fixture-owner/tidy/contents/{path}?ref=trunk"),
+            *status,
+            content,
+        );
+    }
+    let report = build(&api, OWNER).expect("report");
+    let tidy = report.repositories.iter().find(|repo| repo.name == "tidy");
+    tidy.expect("tidy").items[5].clone()
+}
+
+fn blob(path: &str, mode: Option<&str>) -> Value {
+    match mode {
+        Some(mode) => {
+            json!({ "path": path, "type": "blob", "sha": "0000000000000000000000000000000000000001", "mode": mode })
+        }
+        None => {
+            json!({ "path": path, "type": "blob", "sha": "0000000000000000000000000000000000000001" })
+        }
+    }
+}
+
+#[test]
+fn declared_binaries_in_containing_folders_pass_and_svgs_need_no_manifest() {
+    let entries = [
+        blob("sheet.xlsx", None),
+        blob("BINARIES.md", None),
+        blob("docs/guide.PDF", None),
+        blob("docs/BINARIES.md", None),
+        blob("assets/banner.svg", None),
+        blob("empty/BINARIES.md", None),
+    ];
+    let manifests = [
+        ("BINARIES.md", 200, json!("- `sheet.xlsx`: Workbook.\n")),
+        (
+            "docs/BINARIES.md",
+            200,
+            json!("# Docs\n\n- `guide.PDF`: Guide.\n"),
+        ),
+        ("empty/BINARIES.md", 200, json!("# Empty\n")),
+    ];
+    assert_eq!(tidy_with_tree(&entries, &manifests), ok());
+}
+
+#[test]
+fn undeclared_wrong_folder_and_case_mismatch_binaries_drift() {
+    let entries = [
+        blob("docs/chart.png", None),
+        blob("assets/Logo.png", None),
+        blob("assets/BINARIES.md", None),
+        blob("imgs/a.webp", None),
+        blob("imgs/b.gif", None),
+        blob("imgs/BINARIES.md", None),
+        blob("BINARIES.md", None),
+    ];
+    let manifests = [
+        ("BINARIES.md", 200, json!("- `chart.png`: Wrong folder.\n")),
+        (
+            "assets/BINARIES.md",
+            200,
+            json!("- `logo.png`: Wrong case.\n"),
+        ),
+        ("imgs/BINARIES.md", 200, json!("- `a.webp`: Present.\n")),
+    ];
+    assert_eq!(
+        tidy_with_tree(&entries, &manifests),
+        Status::Drift(
+            "BINARIES.md lists missing chart.png; \
+             assets/Logo.png undeclared; \
+             assets/BINARIES.md lists missing logo.png; \
+             docs/BINARIES.md missing (chart.png); \
+             imgs/b.gif undeclared"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn non_binary_symlink_and_unreadable_manifests_are_handled() {
+    let entries = [
+        blob("assets/link.png", Some("120000")),
+        blob("assets/BINARIES.md", None),
+        blob("docs/BINARIES.md", None),
+        blob("docs/notes.md", None),
+        blob("sub/BINARIES.md", Some("120000")),
+    ];
+    let manifests = [
+        ("assets/BINARIES.md", 200, json!("- `link.png`: Symlink.\n")),
+        (
+            "docs/BINARIES.md",
+            200,
+            json!("- `notes.md`: Text file.\n- `../x.png`: Bad path.\n"),
+        ),
+    ];
+    assert_eq!(
+        tidy_with_tree(&entries, &manifests),
+        Status::Drift(
+            "assets/link.png is a symlink; \
+             docs/BINARIES.md line 2: invalid declaration; \
+             docs/BINARIES.md lists non-binary notes.md; \
+             sub/BINARIES.md is a symlink"
+                .to_owned()
+        )
+    );
+    let unread = tidy_with_tree(
+        &[blob("BINARIES.md", None)],
+        &[("BINARIES.md", 500, json!("err"))],
+    );
+    assert_eq!(
+        unread,
+        unreadable("GET repos/fixture-owner/tidy/contents/BINARIES.md?ref=trunk: HTTP 500")
+    );
 }

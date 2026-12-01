@@ -8,12 +8,13 @@ use std::io::Write;
 use std::path::PathBuf;
 
 /// Each item's JSON key and column title, in the order of [`crate::RepoReport::items`].
-pub const ITEMS: [(&str, &str); 5] = [
+pub const ITEMS: [(&str, &str); 6] = [
     ("labels", "Labels"),
     ("dependabot", "Dependabot"),
     ("attribution_caller", "Attribution caller"),
     ("commit_hook", "Commit hook"),
     ("required_check", "Required check"),
+    ("declared_binaries", "Declared binaries"),
 ];
 
 fn cell(status: &Status) -> String {

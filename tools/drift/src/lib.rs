@@ -1,9 +1,10 @@
 //! Reports which of an owner's repositories drift from the standard its `.github`
 //! repository sets: the labels the issue forms apply, a Dependabot entry for each
-//! ecosystem in the tree, the attribution caller's pin, the commit-msg hook and the
-//! required attribution check. It sends GET requests only.
+//! ecosystem in the tree, the attribution caller's pin, the commit-msg hook, the
+//! required attribution check and declared binaries. It sends GET requests only.
 
 pub mod api;
+pub mod binaries;
 pub mod report;
 
 use api::{Api, get_all, get_json, get_raw, json, success};
@@ -54,7 +55,7 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepoReport {
     pub name: String,
-    pub items: [Status; 5],
+    pub items: [Status; 6],
 }
 
 impl RepoReport {
@@ -66,8 +67,14 @@ impl RepoReport {
     }
 }
 
-/// A repository's files: each blob's path and Git SHA.
-type Tree = BTreeMap<String, String>;
+/// One blob in a repository's Git tree.
+struct Blob {
+    sha: String,
+    symlink: bool,
+}
+
+/// A repository's files: each blob's path, Git SHA and symlink flag.
+type Tree = BTreeMap<String, Blob>;
 
 fn tree(api: &dyn Api, owner: &str, repo: &str, branch: &str) -> Result<Option<Tree>, String> {
     let path = format!("repos/{owner}/{repo}/git/trees/{branch}?recursive=1");
@@ -84,7 +91,15 @@ fn tree(api: &dyn Api, owner: &str, repo: &str, branch: &str) -> Result<Option<T
         entries
             .iter()
             .filter(|entry| entry["type"] == "blob")
-            .map(|entry| (text(&entry["path"]), text(&entry["sha"])))
+            .map(|entry| {
+                (
+                    text(&entry["path"]),
+                    Blob {
+                        sha: text(&entry["sha"]),
+                        symlink: entry["mode"] == "120000",
+                    },
+                )
+            })
             .collect(),
     ))
 }
@@ -107,9 +122,10 @@ pub fn load_standard(api: &dyn Api, owner: &str) -> Result<Standard, String> {
     let repo = get_json(api, &format!("repos/{owner}/{REFERENCE}"))?;
     let branch = text(&repo["default_branch"]);
     let files = tree(api, owner, REFERENCE, &branch)?.ok_or("the reference repository is empty")?;
-    let hook = files
+    let hook = &files
         .get(HOOK)
-        .ok_or(format!("the reference repository has no {HOOK}"))?;
+        .ok_or(format!("the reference repository has no {HOOK}"))?
+        .sha;
     let caller = get_raw(api, &contents(owner, REFERENCE, CALLER, &branch))?;
     let caller = uses(&caller).ok_or(format!(
         "{CALLER} in the reference calls no attribution policy"
@@ -258,13 +274,14 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
         Ok(found) => label_status(&standard.labels, &found),
         Err(error) => Status::Unreadable(error),
     };
-    let [dependabot, caller, hook] = match tree(api, owner, &name, &branch) {
+    let [dependabot, caller, hook, declared_binaries] = match tree(api, owner, &name, &branch) {
         Ok(Some(files)) => {
             let read = |path: &str| get_raw(api, &contents(owner, &name, path, &branch));
             [
                 dependabot_status(&files, read),
                 caller_status(&files, &standard.caller, &format!("{owner}/{name}/"), read),
                 hook_status(&files, &standard.hook),
+                binaries::status(&files, read),
             ]
         }
         Ok(None) => std::array::from_fn(|_| Status::Drift("empty repository".to_owned())),
@@ -273,7 +290,14 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
     let required = required_status(api, owner, &name, &branch);
     RepoReport {
         name,
-        items: [labels, dependabot, caller, hook, required],
+        items: [
+            labels,
+            dependabot,
+            caller,
+            hook,
+            required,
+            declared_binaries,
+        ],
     }
 }
 
@@ -438,8 +462,8 @@ fn caller_status(
 fn hook_status(files: &Tree, standard: &str) -> Status {
     match files.get(HOOK) {
         None => Status::Drift("missing".to_owned()),
-        Some(sha) if sha == standard => Status::Ok,
-        Some(sha) => Status::Drift(format!("blob {} differs", short(sha))),
+        Some(blob) if blob.sha == standard => Status::Ok,
+        Some(blob) => Status::Drift(format!("blob {} differs", short(&blob.sha))),
     }
 }
 

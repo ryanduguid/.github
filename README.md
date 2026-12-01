@@ -90,6 +90,7 @@ repository sets:
 | Attribution caller | `.github/workflows/no-ai-attribution.yml` calls the attribution policy at the same commit SHA as this repository's caller. |
 | Commit hook | `.githooks/commit-msg` is the same Git blob as this repository's. |
 | Required check | The default branch requires `Attribution policy`, through a ruleset or branch protection. |
+| Declared binaries | Every committed `.pdf`, raster image, `.xlsx` or `.docx` file is declared in a `BINARIES.md` manifest in its own folder. |
 
 ```sh
 cd tools/drift
@@ -114,6 +115,20 @@ the workflow would need it stored as a secret and passed as `GH_TOKEN`.
 The repository that hosts the attribution policy can call it only locally, as
 `./.github/workflows/attribution-policy.yml`; its row reads 'ok: hosts the
 policy and calls it locally'.
+
+For `Declared binaries`, each folder holding a `.pdf`, `.xlsx`, `.docx` or
+raster image (`.avif`, `.bmp`, `.gif`, `.ico`, `.jpeg`, `.jpg`, `.png`, `.tif`,
+`.tiff` or `.webp`; plain-text `.svg` XML files are excluded) needs a
+`BINARIES.md` file in that same folder. Each entry is a top-level bullet
+naming one local file in backticks followed by a colon and why it is kept
+(`#` headings and blank lines are allowed; path separators, symlinks and missing
+or non-binary entries fail):
+
+```markdown
+# Binaries
+
+- `social-preview.png`: Open Graph social preview card rendered from the SVG source.
+```
 
 ## What this repository keeps to itself
 
