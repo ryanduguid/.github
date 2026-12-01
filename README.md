@@ -116,13 +116,23 @@ The repository that hosts the attribution policy can call it only locally, as
 `./.github/workflows/attribution-policy.yml`; its row reads 'ok: hosts the
 policy and calls it locally'.
 
-For `Declared binaries`, each folder holding a `.pdf`, `.xlsx`, `.docx` or
-raster image (`.avif`, `.bmp`, `.gif`, `.ico`, `.jpeg`, `.jpg`, `.png`, `.tif`,
-`.tiff` or `.webp`; plain-text `.svg` XML files are excluded) needs a
-`BINARIES.md` file in that same folder. Each entry is a top-level bullet
-naming one local file in backticks followed by a colon and why it is kept
-(`#` headings and blank lines are allowed; path separators, symlinks and missing
-or non-binary entries fail):
+For `Declared binaries`, the check inspects committed files on the default branch
+(not repository history or submodule contents) and fetches each `BINARIES.md` by
+its Git blob SHA. Every folder holding a `.pdf`, `.xlsx`, `.docx` or raster
+image (`.avif`, `.bmp`, `.gif`, `.ico`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff`
+or `.webp`; plain-text `.svg` XML files are excluded) needs a regular UTF-8
+`BINARIES.md` file without a BOM in that same folder, and any existing
+`BINARIES.md` is validated even when its folder holds no binaries. File
+extensions match case-insensitively, whilst `BINARIES.md` and declared filenames
+match exactly by code point (preserving case and Unicode form, with no case
+folding or normalisation).
+
+Allowed lines in `BINARIES.md` are blank lines, headings of 1 to 6 `#`
+characters followed by a space and top-level `- \`<file>\`: <reason>` bullets
+with a non-blank reason. Duplicate entries, path separators (`/` and `\`), `.`
+and `..`, wildcards (`*`, `?`, `[`, `]`), backticks, control and Unicode format
+or bidirectional characters, leading or trailing filename whitespace, symlinks,
+non-regular Git blob modes, non-binary targets and missing files all fail:
 
 ```markdown
 # Binaries

@@ -1,7 +1,7 @@
 //! Declared-binaries check: every `.pdf`, raster image, `.xlsx` or `.docx` in a
 //! repository must be declared in its containing folder's `BINARIES.md`.
 
-use crate::{Status, Tree, verdict};
+use crate::{Blob, BlobKind, Status, Tree, verdict};
 use std::collections::{BTreeMap, BTreeSet};
 
 /// Filename of the per-folder binary manifest.
@@ -42,12 +42,40 @@ fn is_heading(line: &str) -> bool {
     (1..=6).contains(&hashes) && line[hashes..].starts_with(' ')
 }
 
+/// Whether `ch` is a Unicode format (`Cf`) code point, such as a bidirectional or zero-width control.
+pub(crate) fn is_format(ch: char) -> bool {
+    matches!(
+        ch as u32,
+        0x00AD
+            | 0x0600..=0x0605
+            | 0x061C
+            | 0x06DD
+            | 0x070F
+            | 0x0890..=0x0891
+            | 0x08E2
+            | 0x180E
+            | 0x200B..=0x200F
+            | 0x202A..=0x202E
+            | 0x2060..=0x2064
+            | 0x2066..=0x206F
+            | 0xFEFF
+            | 0xFFF9..=0xFFFB
+            | 0x110BD
+            | 0x110CD
+            | 0x13430..=0x1343F
+            | 0x1BCA0..=0x1BCA3
+            | 0x1D173..=0x1D17A
+            | 0xE0001
+            | 0xE0020..=0xE007F
+    )
+}
+
 fn valid_filename(name: &str) -> bool {
     !name.is_empty()
         && name == name.trim()
         && !matches!(name, "." | "..")
         && !name.contains(['/', '\\', '`', '*', '?', '[', ']', '\0'])
-        && !name.chars().any(char::is_control)
+        && !name.chars().any(|ch| ch.is_control() || is_format(ch))
 }
 
 /// Parses one `BINARIES.md` manifest, returning valid declared filenames and format errors.
@@ -86,36 +114,20 @@ pub fn parse_manifest(manifest_path: &str, text: &str) -> (BTreeSet<String>, Vec
     (declared, problems)
 }
 
-fn check_folder(
+fn compare_entries(
     files: &Tree,
     dir: &str,
+    manifest_path: &str,
     present: &BTreeSet<&str>,
-    manifest_symlink: Option<bool>,
-    read: &impl Fn(&str) -> Result<String, String>,
+    declared: &BTreeSet<String>,
     problems: &mut Vec<String>,
-) -> Result<(), String> {
-    let manifest_path = join_path(dir, MANIFEST);
-    match manifest_symlink {
-        Some(true) => {
-            problems.push(format!("{manifest_path} is a symlink"));
-            return Ok(());
-        }
-        None => {
-            let names: Vec<&str> = present.iter().copied().collect();
-            problems.push(format!("{manifest_path} missing ({})", names.join(", ")));
-            return Ok(());
-        }
-        Some(false) => {}
-    }
-    let text = read(&manifest_path)?;
-    let (declared, mut errors) = parse_manifest(&manifest_path, &text);
-    problems.append(&mut errors);
+) {
     for name in present {
         if !declared.contains(*name) {
             problems.push(format!("{} undeclared", join_path(dir, name)));
         }
     }
-    for name in &declared {
+    for name in declared {
         if !present.contains(name.as_str()) {
             let full = join_path(dir, name);
             if !files.contains_key(&full) {
@@ -125,23 +137,63 @@ fn check_folder(
             }
         }
     }
-    Ok(())
+}
+
+fn check_folder(
+    files: &Tree,
+    dir: &str,
+    present: &BTreeSet<&str>,
+    manifest: Option<&Blob>,
+    read_blob: &impl Fn(&str) -> Result<String, String>,
+    problems: &mut Vec<String>,
+    unreadable: &mut Vec<String>,
+) {
+    let manifest_path = join_path(dir, MANIFEST);
+    let sha = match manifest {
+        Some(blob) if blob.kind == BlobKind::Symlink => {
+            problems.push(format!("{manifest_path} is a symlink"));
+            return;
+        }
+        Some(blob) if blob.kind == BlobKind::Other => {
+            problems.push(format!("{manifest_path} is not a regular file"));
+            return;
+        }
+        Some(blob) => &blob.sha,
+        None => {
+            let names: Vec<&str> = present.iter().copied().collect();
+            problems.push(format!("{manifest_path} missing ({})", names.join(", ")));
+            return;
+        }
+    };
+    let text = match read_blob(sha) {
+        Ok(text) => text,
+        Err(error) => {
+            unreadable.push(error);
+            return;
+        }
+    };
+    let (declared, mut errors) = parse_manifest(&manifest_path, &text);
+    problems.append(&mut errors);
+    compare_entries(files, dir, &manifest_path, present, &declared, problems);
 }
 
 /// Checks that every committed binary in `files` is declared in its containing folder's `BINARIES.md`.
-pub(crate) fn status(files: &Tree, read: impl Fn(&str) -> Result<String, String>) -> Status {
+pub(crate) fn status(files: &Tree, read_blob: impl Fn(&str) -> Result<String, String>) -> Status {
     let mut dir_bins: BTreeMap<&str, BTreeSet<&str>> = BTreeMap::new();
-    let mut manifests: BTreeMap<&str, bool> = BTreeMap::new();
+    let mut manifests: BTreeMap<&str, &Blob> = BTreeMap::new();
     let mut problems = Vec::new();
+    let mut unreadable = Vec::new();
     for (path, blob) in files {
         let (dir, name) = split_parent(path);
         if name == MANIFEST {
-            manifests.insert(dir, blob.symlink);
+            manifests.insert(dir, blob);
         } else if is_binary_path(path) {
-            if blob.symlink {
-                problems.push(format!("{path} is a symlink"));
-            } else {
-                dir_bins.entry(dir).or_default().insert(name);
+            match blob.kind {
+                BlobKind::Regular => {
+                    dir_bins.entry(dir).or_default().insert(name);
+                }
+                BlobKind::Symlink => problems.push(format!("{path} is a symlink")),
+                BlobKind::Other => problems.push(format!("{path} is not a regular file")),
             }
         }
     }
@@ -149,16 +201,19 @@ pub(crate) fn status(files: &Tree, read: impl Fn(&str) -> Result<String, String>
     let empty = BTreeSet::new();
     for dir in dirs {
         let present = dir_bins.get(dir).unwrap_or(&empty);
-        if let Err(error) = check_folder(
+        check_folder(
             files,
             dir,
             present,
             manifests.get(dir).copied(),
-            &read,
+            &read_blob,
             &mut problems,
-        ) {
-            return Status::Unreadable(error);
-        }
+            &mut unreadable,
+        );
     }
+    if problems.is_empty() && !unreadable.is_empty() {
+        return Status::Unreadable(unreadable.join("; "));
+    }
+    problems.extend(unreadable);
     verdict(problems)
 }

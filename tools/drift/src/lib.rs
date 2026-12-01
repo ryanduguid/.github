@@ -67,14 +67,30 @@ impl RepoReport {
     }
 }
 
-/// One blob in a repository's Git tree.
-struct Blob {
-    sha: String,
-    symlink: bool,
+/// How a Git tree blob entry is stored.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(crate) enum BlobKind {
+    Regular,
+    Symlink,
+    Other,
 }
 
-/// A repository's files: each blob's path, Git SHA and symlink flag.
+/// One blob in a repository's Git tree.
+pub(crate) struct Blob {
+    pub(crate) sha: String,
+    pub(crate) kind: BlobKind,
+}
+
+/// A repository's files: each blob's path, Git SHA and blob kind.
 type Tree = BTreeMap<String, Blob>;
+
+fn blob_kind(mode: Option<&str>) -> BlobKind {
+    match mode {
+        Some("100644" | "100755") => BlobKind::Regular,
+        Some("120000") => BlobKind::Symlink,
+        _ => BlobKind::Other,
+    }
+}
 
 fn tree(api: &dyn Api, owner: &str, repo: &str, branch: &str) -> Result<Option<Tree>, String> {
     let path = format!("repos/{owner}/{repo}/git/trees/{branch}?recursive=1");
@@ -86,7 +102,9 @@ fn tree(api: &dyn Api, owner: &str, repo: &str, branch: &str) -> Result<Option<T
     if body["truncated"] == true {
         return Err("tree too large to list".to_owned());
     }
-    let entries = body["tree"].as_array().map_or(&[][..], Vec::as_slice);
+    let entries = body["tree"]
+        .as_array()
+        .ok_or_else(|| format!("GET {path}: expected a tree array"))?;
     Ok(Some(
         entries
             .iter()
@@ -96,7 +114,7 @@ fn tree(api: &dyn Api, owner: &str, repo: &str, branch: &str) -> Result<Option<T
                     text(&entry["path"]),
                     Blob {
                         sha: text(&entry["sha"]),
-                        symlink: entry["mode"] == "120000",
+                        kind: blob_kind(entry["mode"].as_str()),
                     },
                 )
             })
@@ -110,6 +128,10 @@ fn text(value: &Value) -> String {
 
 fn contents(owner: &str, repo: &str, path: &str, branch: &str) -> String {
     format!("repos/{owner}/{repo}/contents/{path}?ref={branch}")
+}
+
+fn blob_path(owner: &str, repo: &str, sha: &str) -> String {
+    format!("repos/{owner}/{repo}/git/blobs/{sha}")
 }
 
 /// Reads the standard from the owner's `.github` repository.
@@ -277,11 +299,12 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
     let [dependabot, caller, hook, declared_binaries] = match tree(api, owner, &name, &branch) {
         Ok(Some(files)) => {
             let read = |path: &str| get_raw(api, &contents(owner, &name, path, &branch));
+            let read_blob = |sha: &str| get_raw(api, &blob_path(owner, &name, sha));
             [
                 dependabot_status(&files, read),
                 caller_status(&files, &standard.caller, &format!("{owner}/{name}/"), read),
                 hook_status(&files, &standard.hook),
-                binaries::status(&files, read),
+                binaries::status(&files, read_blob),
             ]
         }
         Ok(None) => std::array::from_fn(|_| Status::Drift("empty repository".to_owned())),

@@ -8,6 +8,8 @@ const FAKE_GH: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$(dirname "$0")/args"
 case "$*" in
   *missing*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *bad-utf8*) printf 'HTTP/2.0 200 OK\r\n\r\n- `a.png`: \377\n'; exit 0 ;;
+  *utf8-ok*) printf 'HTTP/2.0 200 OK\r\n\r\n- `café.png`: OK\n'; exit 0 ;;
 esac
 printf 'HTTP/2.0 200 OK\r\nLink: <https://api.github.com/next?page=2>; rel="next"\r\n\r\nbody'
 "#;
@@ -39,6 +41,14 @@ fn gh_is_asked_for_a_get_and_its_output_parsed() {
     assert_eq!(
         gh.get("missing", false),
         Err("GET missing: gh: Not Found (HTTP 404)".to_owned())
+    );
+    assert_eq!(
+        gh.get("bad-utf8", true),
+        Err("GET bad-utf8: response is not valid UTF-8".to_owned())
+    );
+    assert_eq!(
+        gh.get("utf8-ok", true).map(|r| r.body),
+        Ok("- `café.png`: OK\n".to_owned())
     );
 
     let absent = GhCli {

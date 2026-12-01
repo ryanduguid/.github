@@ -4,6 +4,7 @@ use crate::api::Api;
 use crate::{Report, Status, build};
 pub use clap::Parser;
 use serde_json::{Value, json};
+use std::fmt::Write as _;
 use std::io::Write;
 use std::path::PathBuf;
 
@@ -17,11 +18,31 @@ pub const ITEMS: [(&str, &str); 6] = [
     ("declared_binaries", "Declared binaries"),
 ];
 
+fn escape_cell(text: &str) -> String {
+    let mut out = String::with_capacity(text.len());
+    for ch in text.chars() {
+        match ch {
+            '\n' => out.push_str("\\n"),
+            '\r' => out.push_str("\\r"),
+            '\t' => out.push_str("\\t"),
+            ch if ch.is_control() || crate::binaries::is_format(ch) => {
+                let _ = write!(out, "\\u{{{:x}}}", ch as u32);
+            }
+            '\\' | '|' | '`' | '*' | '_' | '[' | ']' | '<' | '>' | '~' => {
+                out.push('\\');
+                out.push(ch);
+            }
+            _ => out.push(ch),
+        }
+    }
+    out
+}
+
 fn cell(status: &Status) -> String {
     match status {
         Status::Ok => "ok".to_owned(),
-        Status::Accepted(detail) => format!("ok: {detail}"),
-        Status::Drift(detail) | Status::Unreadable(detail) => detail.replace('|', "\\|"),
+        Status::Accepted(detail) => format!("ok: {}", escape_cell(detail)),
+        Status::Drift(detail) | Status::Unreadable(detail) => escape_cell(detail),
     }
 }
 

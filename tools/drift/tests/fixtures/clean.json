@@ -73,50 +73,75 @@
         {
           "path": ".githooks/commit-msg",
           "type": "blob",
+          "mode": "100755",
           "sha": "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d"
         },
         {
           "path": ".github/dependabot.yaml",
           "type": "blob",
+          "mode": "100644",
           "sha": "8888888888888888888888888888888888888888"
         },
         {
           "path": ".github/workflows/ci.yml",
           "type": "blob",
+          "mode": "100644",
           "sha": "9999999999999999999999999999999999999999"
         },
         {
           "path": ".github/workflows/no-ai-attribution.yml",
           "type": "blob",
+          "mode": "100644",
           "sha": "6666666666666666666666666666666666666666"
         },
         {
           "path": "Cargo.toml",
           "type": "blob",
+          "mode": "100644",
           "sha": "aaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaaa"
+        },
+        {
+          "path": "assets/BINARIES.md",
+          "type": "blob",
+          "mode": "100644",
+          "sha": "f111111111111111111111111111111111111111"
+        },
+        {
+          "path": "assets/card.png",
+          "type": "blob",
+          "mode": "100644",
+          "sha": "f222222222222222222222222222222222222222"
         },
         {
           "path": "web/package.json",
           "type": "blob",
+          "mode": "100644",
           "sha": "bbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbbb"
         },
         {
           "path": "py/pyproject.toml",
           "type": "blob",
+          "mode": "100644",
           "sha": "cccccccccccccccccccccccccccccccccccccccc"
         },
         {
           "path": "tests/fixtures/go.mod",
           "type": "blob",
+          "mode": "100644",
           "sha": "dddddddddddddddddddddddddddddddddddddddd"
         },
         {
           "path": "README.md",
           "type": "blob",
+          "mode": "100644",
           "sha": "eeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeeee"
         }
       ]
     }
+  },
+  "repos/fixture-owner/tidy/git/blobs/f111111111111111111111111111111111111111": {
+    "status": 200,
+    "body": "# Binaries\n\n- `card.png`: Social preview card.\n"
   },
   "repos/fixture-owner/tidy/contents/.github/dependabot.yaml?ref=trunk": {
     "status": 200,

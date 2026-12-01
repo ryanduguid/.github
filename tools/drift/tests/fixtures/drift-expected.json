@@ -110,7 +110,8 @@
         "detail": "not readable with this token"
       },
       "declared_binaries": {
-        "status": "ok"
+        "status": "drift",
+        "detail": "assets/BINARIES.md missing (card.png)"
       }
     }
   },

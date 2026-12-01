@@ -148,6 +148,8 @@ fn binary_paths_match_opaque_formats_and_skip_svg() {
         "docs/scan.PDF",
         "img.png",
         "a/b/CARD.PNG",
+        "foo.tar.png",
+        ".png",
         "a.jpg",
         "a.jpeg",
         "a.webp",
@@ -168,6 +170,8 @@ fn binary_paths_match_opaque_formats_and_skip_svg() {
         "README.md",
         "Makefile",
         "dir.png/notes.txt",
+        "foo.png.txt",
+        "report.",
     ] {
         assert!(!is_binary_path(path), "{path}");
     }
@@ -181,14 +185,16 @@ fn manifest_parses_declarations_and_rejects_malformed_or_traversal_lines() {
     assert_eq!(names, ["a.pdf", "card.png"]);
     assert!(errors.is_empty(), "{errors:?}");
 
-    let bad = "####### Too deep\n#nospace\nplain prose\n- card.png: no ticks\n\
+    let bad = "\u{feff}# Bom\n\u{feff}\n####### Too deep\n#nospace\nplain prose\n- card.png: no ticks\n\
                - `../card.png`: up\n- `sub/card.png`: slash\n- `a\\b.png`: backslash\n\
                - `..`: dotdot\n- `.`: dot\n- `*.png`: glob\n- ` card.png`: space\n\
-               - `a.png`:   \n- `dup.png`: one\n- `dup.png`: two\n- `bad\x07.png`: ctrl\n";
+               - `a.png`:   \n- `dup.png`: one\n- `dup.png`: two\n- `bad\x07.png`: ctrl\n\
+               - `bidi\u{202e}.png`: bidi\n- `zw\u{200b}.png`: zw\n- `alm\u{061c}.png`: alm\n\
+               - `tag\u{e0020}.png`: tag\n";
     let (declared, errors) = parse_manifest("BINARIES.md", bad);
     assert_eq!(
         declared.iter().map(String::as_str).collect::<Vec<_>>(),
         ["dup.png"]
     );
-    assert_eq!(errors.len(), 14, "{errors:?}");
+    assert_eq!(errors.len(), 20, "{errors:?}");
 }

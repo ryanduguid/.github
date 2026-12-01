@@ -39,8 +39,9 @@ impl Api for GhCli {
             .output()
             .map_err(|error| format!("cannot run {}: {error}", self.program.display()))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
-        parse_included(&String::from_utf8_lossy(&output.stdout))
-            .ok_or_else(|| format!("GET {path}: {}", stderr.trim()))
+        let stdout = String::from_utf8(output.stdout)
+            .map_err(|_| format!("GET {path}: response is not valid UTF-8"))?;
+        parse_included(&stdout).ok_or_else(|| format!("GET {path}: {}", stderr.trim()))
     }
 }
 
