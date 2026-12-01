@@ -55,16 +55,21 @@ fn clean_repositories_report_no_drift_across_pages() {
         "forks and archived repositories are skipped"
     );
     for repo in &report.repositories {
-        assert_eq!(repo.items, [ok(), ok(), ok(), ok(), ok()], "{}", repo.name);
+        assert_eq!(
+            repo.items,
+            [ok(), ok(), ok(), ok(), ok(), ok()],
+            "{}",
+            repo.name
+        );
         assert!(!repo.drifts());
     }
     assert_eq!(
         markdown(&report),
         "## Drift from fixture-owner/.github\n\n0 of 2 repositories drift from the standard.\n\n\
-         | Repository | Labels | Dependabot | Attribution caller | Commit hook | Required check |\n\
-         | --- | --- | --- | --- | --- | --- |\n\
-         | .github | ok | ok | ok | ok | ok |\n\
-         | tidy | ok | ok | ok | ok | ok |\n"
+         | Repository | Labels | Dependabot | Attribution caller | Commit hook | Required check | Declared binaries |\n\
+         | --- | --- | --- | --- | --- | --- | --- |\n\
+         | .github | ok | ok | ok | ok | ok | ok |\n\
+         | tidy | ok | ok | ok | ok | ok | ok |\n"
     );
 }
 
@@ -84,8 +89,11 @@ fn each_kind_of_drift_is_reported() {
         .find(|repo| repo.name == "huge")
         .expect("huge");
     assert_eq!(huge.items[1], unreadable("tree too large to list"));
+    assert_eq!(huge.items[5], unreadable("tree too large to list"));
     assert!(!huge.drifts(), "an unreadable item is not drift");
-    assert!(markdown(&report).contains("7 of 8 repositories drift"));
+    let rendered = markdown(&report);
+    assert!(rendered.contains("7 of 8 repositories drift"));
+    assert!(rendered.contains("assets/BINARIES.md missing (card.png)"));
 }
 
 #[test]
@@ -434,4 +442,335 @@ fn the_public_branch_answer_stands_in_for_unreadable_protection() {
         Some((200, json!({ "protected": false }))),
     );
     assert_eq!(rules_denied, unreadable("not readable with this token"));
+}
+
+fn blob_at(path: &str, sha: &str, mode: Option<&str>) -> Value {
+    match mode {
+        Some(mode) => json!({ "path": path, "type": "blob", "sha": sha, "mode": mode }),
+        None => json!({ "path": path, "type": "blob", "sha": sha }),
+    }
+}
+
+fn at(path: &str, sha: &str) -> Value {
+    blob_at(path, sha, Some("100644"))
+}
+
+fn blob(path: &str, mode: Option<&str>) -> Value {
+    blob_at(
+        path,
+        "0000000000000000000000000000000000000001",
+        Some(mode.unwrap_or("100644")),
+    )
+}
+
+fn tree_entry(path: &str, kind: &str, mode: &str) -> Value {
+    json!({
+        "path": path,
+        "type": kind,
+        "mode": mode,
+        "sha": "0000000000000000000000000000000000000002",
+    })
+}
+
+fn ok_blob<'a>(sha: &'a str, text: &str) -> (&'a str, u16, Value) {
+    (sha, 200, json!(text))
+}
+
+fn tidy_api(entries: &[Value], blobs: &[(&str, u16, Value)]) -> FakeApi {
+    let mut api = FakeApi::load("clean");
+    let tree_path = "repos/fixture-owner/tidy/git/trees/trunk?recursive=1";
+    let mut body: Value = serde_json::from_str(&api.responses[tree_path].body).expect("tree");
+    body["tree"]
+        .as_array_mut()
+        .expect("array")
+        .extend_from_slice(entries);
+    api.set(tree_path, 200, &body);
+    for (sha, status, content) in blobs {
+        api.set(
+            &format!("repos/fixture-owner/tidy/git/blobs/{sha}"),
+            *status,
+            content,
+        );
+    }
+    api
+}
+
+fn tidy_with_blobs(entries: &[Value], blobs: &[(&str, u16, Value)]) -> Status {
+    let api = tidy_api(entries, blobs);
+    let report = build(&api, OWNER).expect("report");
+    let tidy = report.repositories.iter().find(|repo| repo.name == "tidy");
+    tidy.expect("tidy").items[5].clone()
+}
+
+#[test]
+fn declared_binaries_in_containing_folders_pass_and_svgs_need_no_manifest() {
+    let (s1, s2, s3) = ("11110001", "11110002", "11110003");
+    let entries = [
+        blob_at("sheet.xlsx", "11110000", Some("100755")),
+        at("BINARIES.md", s1),
+        blob("docs/guide.PDF", None),
+        blob_at("docs/BINARIES.md", s2, Some("100755")),
+        blob("assets/banner.svg", None),
+        at("empty/BINARIES.md", s3),
+    ];
+    let blobs = [
+        ok_blob(s1, "- `sheet.xlsx`: Workbook.\n"),
+        ok_blob(s2, "# Docs\n\n- `guide.PDF`: Guide.\n"),
+        ok_blob(s3, "# Empty\n"),
+    ];
+    assert_eq!(tidy_with_blobs(&entries, &blobs), ok());
+}
+
+#[test]
+fn undeclared_wrong_folder_and_case_mismatch_binaries_drift() {
+    let (s1, s2, s3) = ("22220001", "22220002", "22220003");
+    let entries = [
+        blob("docs/chart.png", None),
+        blob("brand/Logo.png", None),
+        at("brand/BINARIES.md", s1),
+        blob("imgs/a.webp", None),
+        blob("imgs/b.gif", None),
+        at("imgs/BINARIES.md", s2),
+        at("BINARIES.md", s3),
+    ];
+    let blobs = [
+        ok_blob(s3, "- `chart.png`: Wrong folder.\n"),
+        ok_blob(s1, "- `logo.png`: Wrong case.\n"),
+        ok_blob(s2, "- `a.webp`: Present.\n"),
+    ];
+    assert_eq!(
+        tidy_with_blobs(&entries, &blobs),
+        Status::Drift(
+            "BINARIES.md lists missing chart.png; \
+             brand/Logo.png undeclared; \
+             brand/BINARIES.md lists missing logo.png; \
+             docs/BINARIES.md missing (chart.png); \
+             imgs/b.gif undeclared"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn non_binary_symlink_and_unreadable_manifests_are_handled() {
+    let (s1, s2, s3) = ("33330001", "33330002", "33330003");
+    let entries = [
+        blob("links/link.png", Some("120000")),
+        at("links/BINARIES.md", s1),
+        at("docs/BINARIES.md", s2),
+        blob("docs/notes.md", None),
+        blob("sub/BINARIES.md", Some("120000")),
+    ];
+    let blobs = [
+        ok_blob(s1, "- `link.png`: Symlink.\n"),
+        ok_blob(s2, "- `notes.md`: Text file.\n- `../x.png`: Bad path.\n"),
+    ];
+    assert_eq!(
+        tidy_with_blobs(&entries, &blobs),
+        Status::Drift(
+            "links/link.png is a symlink; \
+             docs/BINARIES.md line 2: invalid declaration; \
+             docs/BINARIES.md lists non-binary notes.md; \
+             sub/BINARIES.md is a symlink"
+                .to_owned()
+        )
+    );
+    let unread = tidy_with_blobs(&[at("BINARIES.md", s3)], &[(s3, 500, json!("err"))]);
+    assert_eq!(
+        unread,
+        unreadable(&format!(
+            "GET repos/fixture-owner/tidy/git/blobs/{s3}: HTTP 500"
+        ))
+    );
+}
+
+#[test]
+fn confirmed_drift_beats_unreadable_manifest_in_either_order() {
+    let sha = "44440001";
+    let err = format!("GET repos/fixture-owner/tidy/git/blobs/{sha}: HTTP 500");
+    let drift_first = tidy_with_blobs(
+        &[blob("a/photo.png", None), at("z/BINARIES.md", sha)],
+        &[(sha, 500, json!("err"))],
+    );
+    assert_eq!(
+        drift_first,
+        Status::Drift(format!("a/BINARIES.md missing (photo.png); {err}"))
+    );
+    let unread_first = tidy_with_blobs(
+        &[at("a/BINARIES.md", sha), blob("z/photo.png", None)],
+        &[(sha, 500, json!("err"))],
+    );
+    assert_eq!(
+        unread_first,
+        Status::Drift(format!("z/BINARIES.md missing (photo.png); {err}"))
+    );
+    let symlink_and_unread = tidy_with_blobs(
+        &[at("a/BINARIES.md", sha), blob("z/bad.png", Some("120000"))],
+        &[(sha, 500, json!("err"))],
+    );
+    assert_eq!(
+        symlink_and_unread,
+        Status::Drift(format!("z/bad.png is a symlink; {err}"))
+    );
+}
+
+#[test]
+fn manifests_fetch_by_exact_blob_sha_for_special_and_unicode_paths() {
+    let (s1, s2, s3, s4) = ("55550001", "55550002", "55550003", "55550004");
+    let entries = [
+        blob("docs%20archive/a.png", None),
+        at("docs%20archive/BINARIES.md", s1),
+        blob("docs archive/b.png", None),
+        at("docs archive/BINARIES.md", s2),
+        blob("a#b?c/c.png", None),
+        at("a#b?c/BINARIES.md", s3),
+        blob("café/d.png", None),
+        at("café/BINARIES.md", s4),
+    ];
+    let blobs = [
+        ok_blob(s1, "- `a.png`: Encoded folder.\n"),
+        ok_blob(s2, "- `b.png`: Spaced folder.\n"),
+        ok_blob(s3, "- `c.png`: Fragment and query.\n"),
+        ok_blob(s4, "- `d.png`: Unicode folder.\n"),
+    ];
+    assert_eq!(tidy_with_blobs(&entries, &blobs), ok());
+}
+
+#[test]
+fn markdown_escapes_control_format_and_delimiter_characters() {
+    let weird = "bad/a\nb\rc\td\x07e\u{202e}f\\g|h`i*j_k[l]m<n>o~p.png";
+    let mut report = build(&tidy_api(&[blob(weird, None)], &[]), OWNER).expect("report");
+    let rendered = markdown(&report);
+    let row = rendered
+        .lines()
+        .find(|line| line.starts_with("| tidy |"))
+        .expect("tidy row");
+    let expected = "bad/BINARIES.md missing (a\\nb\\rc\\td\\u{7}e\\u{202e}f\\\\g\\|h\\`i\\*j\\_k\\[l\\]m\\<n\\>o\\~p.png)";
+    assert_eq!(
+        row,
+        format!("| tidy | ok | ok | ok | ok | ok | {expected} |")
+    );
+    report.repositories[1].items[5] = Status::Accepted("ok|note*1&lrm;\nline2".to_owned());
+    assert!(
+        markdown(&report)
+            .contains("| tidy | ok | ok | ok | ok | ok | ok: ok\\|note\\*1&amp;lrm;\\nline2 |")
+    );
+    let entities = build(
+        &tidy_api(&[blob("bidi/&#x202e;a&lrm;b.png", None)], &[]),
+        OWNER,
+    )
+    .expect("report");
+    let entity_row = markdown(&entities)
+        .lines()
+        .find(|line| line.starts_with("| tidy |"))
+        .expect("tidy row")
+        .to_owned();
+    assert!(entity_row.contains("bidi/BINARIES.md missing (&amp;#x202e;a&amp;lrm;b.png)"));
+    assert!(!entity_row.contains("&#x202e;") && !entity_row.contains("&lrm;"));
+}
+
+#[test]
+fn fail_on_drift_exits_one_when_only_declared_binaries_drifts() {
+    let drift_api = tidy_api(&[blob("docs/undeclared.png", None)], &[]);
+    assert_eq!(run_with(&drift_api, &[OWNER, "--fail-on-drift"]).0, 1);
+    let sha = "66660001";
+    let mixed = tidy_api(
+        &[at("a/BINARIES.md", sha), blob("z/undeclared.png", None)],
+        &[(sha, 500, json!("err"))],
+    );
+    assert_eq!(run_with(&mixed, &[OWNER, "--fail-on-drift"]).0, 1);
+}
+
+#[test]
+fn submodules_dirs_non_regular_modes_and_malformed_trees() {
+    let ignored = [
+        tree_entry("sub/mod/BINARIES.md", "commit", "160000"),
+        tree_entry("vendor/app.png", "commit", "160000"),
+        tree_entry("dir.png", "tree", "040000"),
+        tree_entry("sub.png/BINARIES.md", "tree", "040000"),
+    ];
+    assert_eq!(tidy_with_blobs(&ignored, &[]), ok());
+    let non_regular = [
+        blob_at("badmode/file.png", "77770001", None),
+        blob_at("badbin/BINARIES.md", "77770002", Some("160000")),
+    ];
+    assert_eq!(
+        tidy_with_blobs(&non_regular, &[]),
+        Status::Drift(
+            "badmode/file.png is not a regular file; badbin/BINARIES.md is not a regular file"
+                .to_owned()
+        )
+    );
+    let tree_path = "repos/fixture-owner/tidy/git/trees/trunk?recursive=1";
+    for bad in [json!({}), json!({ "tree": "bad" })] {
+        let mut api = FakeApi::load("clean");
+        api.set(tree_path, 200, &bad);
+        let tidy = build(&api, OWNER).expect("report").repositories.remove(1);
+        assert_eq!(
+            tidy.items[5],
+            unreadable(&format!("GET {tree_path}: expected a tree array"))
+        );
+    }
+}
+
+#[test]
+fn unicode_form_and_bom_in_manifests() {
+    let (s1, s2, s3) = ("88880001", "88880002", "88880003");
+    let entries = [
+        blob("nfc/café.png", None),
+        at("nfc/BINARIES.md", s1),
+        blob("nfd/café.png", None),
+        at("nfd/BINARIES.md", s2),
+        blob("bom/a.png", None),
+        at("bom/BINARIES.md", s3),
+    ];
+    let blobs = [
+        ok_blob(s1, "- `café.png`: NFC match.\n"),
+        ok_blob(s2, "- `cafe\u{0301}.png`: NFD.\n"),
+        ok_blob(s3, "\u{feff}- `a.png`: BOM.\n"),
+    ];
+    assert_eq!(
+        tidy_with_blobs(&entries, &blobs),
+        Status::Drift(
+            "bom/BINARIES.md line 1: expected '- `file`: reason'; \
+             bom/a.png undeclared; \
+             nfd/café.png undeclared; \
+             nfd/BINARIES.md lists missing cafe\u{0301}.png"
+                .to_owned()
+        )
+    );
+}
+
+#[test]
+fn duplicates_stale_and_multiple_unreadable_manifests() {
+    let (s1, s2, u1, u2) = ("99990001", "99990002", "99990003", "99990004");
+    let entries = [
+        blob("dup/a.png", None),
+        at("dup/BINARIES.md", s1),
+        at("stale/BINARIES.md", s2),
+    ];
+    let blobs = [
+        ok_blob(s1, "- `a.png`: One.\n- `a.png`: Two.\n"),
+        ok_blob(s2, "- `gone.png`: Gone.\n- `BINARIES.md`: Self.\n"),
+    ];
+    assert_eq!(
+        tidy_with_blobs(&entries, &blobs),
+        Status::Drift(
+            "dup/BINARIES.md line 2: duplicate entry a.png; \
+             stale/BINARIES.md lists non-binary BINARIES.md; \
+             stale/BINARIES.md lists missing gone.png"
+                .to_owned()
+        )
+    );
+    let multi = tidy_with_blobs(
+        &[at("u1/BINARIES.md", u1), at("u2/BINARIES.md", u2)],
+        &[(u1, 500, json!("err")), (u2, 404, json!("missing"))],
+    );
+    assert_eq!(
+        multi,
+        unreadable(&format!(
+            "GET repos/fixture-owner/tidy/git/blobs/{u1}: HTTP 500; \
+             GET repos/fixture-owner/tidy/git/blobs/{u2}: HTTP 404"
+        ))
+    );
 }

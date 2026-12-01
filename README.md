@@ -90,6 +90,7 @@ repository sets:
 | Attribution caller | `.github/workflows/no-ai-attribution.yml` calls the attribution policy at the same commit SHA as this repository's caller. |
 | Commit hook | `.githooks/commit-msg` is the same Git blob as this repository's. |
 | Required check | The default branch requires `Attribution policy`, through a ruleset or branch protection. |
+| Declared binaries | Every committed `.pdf`, raster image, `.xlsx` or `.docx` file is declared in a `BINARIES.md` manifest in its own folder. |
 
 ```sh
 cd tools/drift
@@ -114,6 +115,30 @@ the workflow would need it stored as a secret and passed as `GH_TOKEN`.
 The repository that hosts the attribution policy can call it only locally, as
 `./.github/workflows/attribution-policy.yml`; its row reads 'ok: hosts the
 policy and calls it locally'.
+
+For `Declared binaries`, the check inspects committed files on the default branch
+(not repository history or submodule contents) and fetches each `BINARIES.md` by
+its Git blob SHA. Every folder holding a `.pdf`, `.xlsx`, `.docx` or raster
+image (`.avif`, `.bmp`, `.gif`, `.ico`, `.jpeg`, `.jpg`, `.png`, `.tif`, `.tiff`
+or `.webp`; plain-text `.svg` XML files are excluded) needs a regular UTF-8
+`BINARIES.md` file without a BOM in that same folder, and any existing
+`BINARIES.md` is validated even when its folder holds no binaries. File
+extensions match case-insensitively, whilst `BINARIES.md` and declared filenames
+match exactly by code point (preserving case and Unicode form, with no case
+folding or normalisation).
+
+Allowed lines in `BINARIES.md` are blank lines, headings of 1 to 6 `#`
+characters followed by a space and top-level `- \`<file>\`: <reason>` bullets
+with a non-blank reason. Duplicate entries, path separators (`/` and `\`), `.`
+and `..`, wildcards (`*`, `?`, `[`, `]`), backticks, control and Unicode format
+or bidirectional characters, leading or trailing filename whitespace, symlinks,
+non-regular Git blob modes, non-binary targets and missing files all fail:
+
+```markdown
+# Binaries
+
+- `social-preview.png`: Open Graph social preview card rendered from the SVG source.
+```
 
 ## What this repository keeps to itself
 

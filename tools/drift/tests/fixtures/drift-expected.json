@@ -20,6 +20,9 @@
       "required_check": {
         "status": "unreadable",
         "detail": "not readable with this token"
+      },
+      "declared_binaries": {
+        "status": "ok"
       }
     }
   },
@@ -46,6 +49,10 @@
       "required_check": {
         "status": "unreadable",
         "detail": "not readable with this token"
+      },
+      "declared_binaries": {
+        "status": "drift",
+        "detail": "empty repository"
       }
     }
   },
@@ -71,6 +78,10 @@
       "required_check": {
         "status": "unreadable",
         "detail": "not readable with this token"
+      },
+      "declared_binaries": {
+        "status": "unreadable",
+        "detail": "tree too large to list"
       }
     }
   },
@@ -97,6 +108,10 @@
       "required_check": {
         "status": "unreadable",
         "detail": "not readable with this token"
+      },
+      "declared_binaries": {
+        "status": "drift",
+        "detail": "assets/BINARIES.md missing (card.png)"
       }
     }
   },
@@ -119,6 +134,9 @@
       },
       "required_check": {
         "status": "ok"
+      },
+      "declared_binaries": {
+        "status": "ok"
       }
     }
   },
@@ -140,6 +158,9 @@
         "status": "ok"
       },
       "required_check": {
+        "status": "ok"
+      },
+      "declared_binaries": {
         "status": "ok"
       }
     }
@@ -166,6 +187,9 @@
       "required_check": {
         "status": "drift",
         "detail": "Attribution policy not required"
+      },
+      "declared_binaries": {
+        "status": "ok"
       }
     }
   },
@@ -191,6 +215,9 @@
       "required_check": {
         "status": "drift",
         "detail": "Attribution policy not required"
+      },
+      "declared_binaries": {
+        "status": "ok"
       }
     }
   }

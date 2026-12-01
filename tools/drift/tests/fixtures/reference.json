@@ -19,41 +19,49 @@
         {
           "path": ".githooks/commit-msg",
           "type": "blob",
+          "mode": "100755",
           "sha": "9b961cd5ed5f4b19a5612a1bd9a363024b651e5d"
         },
         {
           "path": ".github/ISSUE_TEMPLATE/bug_report.yml",
           "type": "blob",
+          "mode": "100644",
           "sha": "2222222222222222222222222222222222222222"
         },
         {
           "path": ".github/ISSUE_TEMPLATE/config.yml",
           "type": "blob",
+          "mode": "100644",
           "sha": "3333333333333333333333333333333333333333"
         },
         {
           "path": ".github/ISSUE_TEMPLATE/feature_request.yaml",
           "type": "blob",
+          "mode": "100644",
           "sha": "4444444444444444444444444444444444444444"
         },
         {
           "path": ".github/ISSUE_TEMPLATE/README.md",
           "type": "blob",
+          "mode": "100644",
           "sha": "4545454545454545454545454545454545454545"
         },
         {
           "path": ".github/dependabot.yml",
           "type": "blob",
+          "mode": "100644",
           "sha": "5555555555555555555555555555555555555555"
         },
         {
           "path": ".github/workflows/no-ai-attribution.yml",
           "type": "blob",
+          "mode": "100644",
           "sha": "6666666666666666666666666666666666666666"
         },
         {
           "path": "requirements-coverage.txt",
           "type": "blob",
+          "mode": "100644",
           "sha": "7777777777777777777777777777777777777777"
         }
       ]
