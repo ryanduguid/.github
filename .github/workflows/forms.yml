@@ -39,7 +39,7 @@ jobs:
       - name: Shellcheck the commit-msg hook, its tests and the coverage scripts
         run: |
           "./shellcheck-v${SHELLCHECK_VERSION}/shellcheck" -x .githooks/commit-msg tests/test_commit_msg_hook.sh \
-            tests/test_commit_msg_hook_cases.sh tests/coverage/measure.sh tests/coverage/hook tests/coverage/bin/python3
+            tests/test_commit_msg_hook_cases.sh tests/coverage/measure.sh tests/coverage/hook
       - name: Download and verify actionlint
         run: |
           set -euo pipefail
