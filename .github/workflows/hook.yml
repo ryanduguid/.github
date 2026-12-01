@@ -23,16 +23,29 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      # The hook and its test are unchanged copies of release-policy's; update
-      # both from the same release-policy commit.
+      - name: Install verified release-policy binary
+        env:
+          POLICY_VERSION: "0.7.0"
+          POLICY_SHA256: "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca"
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/release-policy-${POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$archive" \
+            "https://github.com/ryanduguid/release-policy/releases/download/v${POLICY_VERSION}/release-policy-${POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          printf '%s  %s\n' "$POLICY_SHA256" "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/rp-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/rp-bin" release-policy
+          echo "$RUNNER_TEMP/rp-bin" >> "$GITHUB_PATH"
+      # The hook copies release-policy's scripts/commit-msg, and its test
+      # copies tests/test_commit_msg_hook.sh; update both from one commit.
       - name: Test the commit-msg hook
         run: bash tests/test_commit_msg_hook.sh
       - name: Run this repository's extra hook cases
         run: bash tests/test_commit_msg_hook_cases.sh
 
-  # kcov reads the hook's shell lines and coverage.py its Python checker;
-  # measure.sh joins them and fails this job below 100% of lines. Ubuntu ships
-  # no kcov package, so the current stable release is built from its source.
+  # kcov reads the hook's shell lines; measure.sh fails this job below 100% of
+  # lines. Ubuntu ships no kcov package, so the current stable release is built
+  # from its source.
   coverage:
     timeout-minutes: 20
     runs-on: ubuntu-latest
@@ -45,10 +58,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
-      - uses: actions/setup-python@6d4fd22b20465ccc0f7354476588e8df7c9ca0e0 # v7.1.0
-        with:
-          python-version: "3.15"
-          allow-prereleases: true
+      - name: Install verified release-policy binary
+        env:
+          POLICY_VERSION: "0.7.0"
+          POLICY_SHA256: "5f612b9631ad7a0950ef1785530a8e1d35d8bd158cba00ae23b75da9c62f83ca"
+        run: |
+          set -euo pipefail
+          archive="$RUNNER_TEMP/release-policy-${POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          curl --proto '=https' --proto-redir '=https' -fsSL --retry 3 -o "$archive" \
+            "https://github.com/ryanduguid/release-policy/releases/download/v${POLICY_VERSION}/release-policy-${POLICY_VERSION}-x86_64-unknown-linux-musl.tar.gz"
+          printf '%s  %s\n' "$POLICY_SHA256" "$archive" | sha256sum --check
+          mkdir -p "$RUNNER_TEMP/rp-bin"
+          tar -xzf "$archive" -C "$RUNNER_TEMP/rp-bin" release-policy
+          echo "$RUNNER_TEMP/rp-bin" >> "$GITHUB_PATH"
       - name: Build kcov from its verified source
         run: |
           set -euo pipefail
@@ -63,15 +85,8 @@ jobs:
           cmake -S "kcov-${KCOV_VERSION}" -B kcov-build -DCMAKE_INSTALL_PREFIX="$RUNNER_TEMP/kcov"
           cmake --build kcov-build --parallel
           cmake --install kcov-build
-      - name: Install coverage.py
-        run: |
-          python -m venv "$RUNNER_TEMP/coverage-venv"
-          "$RUNNER_TEMP/coverage-venv/bin/python" -m pip install --only-binary :all: --require-hashes \
-            --requirement requirements-coverage.txt
       - name: Measure the hook's line coverage
-        run: |
-          KCOV="$RUNNER_TEMP/kcov/bin/kcov" PYTHON="$RUNNER_TEMP/coverage-venv/bin/python" \
-            bash tests/coverage/measure.sh
+        run: KCOV="$RUNNER_TEMP/kcov/bin/kcov" bash tests/coverage/measure.sh
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:
           name: coverage-codecov
@@ -115,12 +130,15 @@ jobs:
       - name: Compare the hook and its test with release-policy's main
         run: |
           set -euo pipefail
-          for file in .githooks/commit-msg tests/test_commit_msg_hook.sh; do
+          check_copy() {
+            local local_file="$1" upstream_file="$2"
             curl --proto '=https' --proto-redir '=https' -fsSL --retry 5 --retry-all-errors --max-time 30 \
-              --create-dirs -o "$RUNNER_TEMP/release-policy/$file" \
-              "https://raw.githubusercontent.com/ryanduguid/release-policy/main/$file"
-            if ! cmp "$RUNNER_TEMP/release-policy/$file" "$file"; then
-              echo "::error file=$file::$file differs from release-policy's main; copy the hook and its test from one release-policy commit"
+              --create-dirs -o "$RUNNER_TEMP/release-policy/$upstream_file" \
+              "https://raw.githubusercontent.com/ryanduguid/release-policy/main/$upstream_file"
+            if ! cmp "$RUNNER_TEMP/release-policy/$upstream_file" "$local_file"; then
+              echo "::error file=$local_file::$local_file differs from release-policy's main ($upstream_file); copy the hook and its test from one release-policy commit"
               exit 1
             fi
-          done
+          }
+          check_copy .githooks/commit-msg scripts/commit-msg
+          check_copy tests/test_commit_msg_hook.sh tests/test_commit_msg_hook.sh

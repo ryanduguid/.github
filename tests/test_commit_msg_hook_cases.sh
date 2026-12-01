@@ -63,14 +63,14 @@ echo "--- identities git cannot form ---"
 check block "an author identity git refuses" 'Publish' ''
 check allow "a human identity" 'Publish' 'Ryan Duguid'
 
-echo "--- interpreter lookup ---"
-# Where only `python` is installed, the hook falls back to it.
-mkdir -p onlypython
-ln -s "$(command -v git)" onlypython/git
-ln -s "$(command -v python3)" onlypython/python
-path=$WORK/onlypython
-check allow "python stands in for a missing python3" 'Fix a thing'
-check block "python still refuses a credit" 'Fix
+echo "--- binary lookup ---"
+# With only `git` and `release-policy` on PATH (and no Python), the hook runs cleanly.
+mkdir -p onlybinary
+ln -s "$(command -v git)" onlybinary/git
+ln -s "$(command -v release-policy)" onlybinary/release-policy
+path=$WORK/onlybinary
+check allow "release-policy runs without Python on PATH" 'Fix a thing'
+check block "release-policy still refuses a credit without Python on PATH" 'Fix
 
 Co-Authored-By: Claude <noreply@anthropic.com>'
 path=
