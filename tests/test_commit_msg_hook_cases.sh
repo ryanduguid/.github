@@ -1,8 +1,8 @@
 #!/usr/bin/env bash
 # Cases for .githooks/commit-msg beyond tests/test_commit_msg_hook.sh: with
 # them each rule has an accepted and a refused message and every line of the
-# hook runs; tests/coverage/measure.sh holds that at 100%. release-policy
-# owns this file; ryanduguid/.github keeps a byte-for-byte copy.
+# hook runs; tests/coverage/measure.sh holds that at 100%. Maintained here
+# alongside the upstream tests/test_commit_msg_hook.sh copy for local binary-only lookup.
 set -u
 
 HOOK=${1:-$(cd "$(dirname "$0")/.." && pwd)/.githooks/commit-msg}
