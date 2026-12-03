@@ -1,6 +1,8 @@
 mod common;
 
-use common::{BRANCH, NoWrites, PREFIX, Recorder, Repo, api_with, dependabot_section, estate, go, OWNER};
+use common::{
+    BRANCH, NoWrites, OWNER, PREFIX, Recorder, Repo, api_with, dependabot_section, estate, go,
+};
 use drift_report::apply::base64;
 use serde_json::{Value, json};
 
