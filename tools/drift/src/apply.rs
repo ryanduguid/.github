@@ -108,7 +108,8 @@ impl Writer for GhCli {
 }
 
 /// RFC 4648 base64, which the contents API takes.
-fn base64(bytes: &[u8]) -> String {
+#[must_use]
+pub fn base64(bytes: &[u8]) -> String {
     const ALPHABET: &[u8; 64] = b"ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789+/";
     let mut out = String::new();
     for chunk in bytes.chunks(3) {
@@ -147,23 +148,76 @@ pub fn civil_date(seconds: u64) -> String {
     format!("{year:04}-{month:02}-{day:02}")
 }
 
-fn entry((ecosystem, directory): &(&str, String)) -> String {
+fn entry((ecosystem, directory): &(&str, String), eol: &str) -> String {
     format!(
-        "  - package-ecosystem: {ecosystem}\n    directory: {directory}\n    schedule:\n      interval: weekly\n    cooldown:\n      default-days: 7\n"
+        "  - package-ecosystem: {ecosystem}\n    directory: \"{directory}\"\n    schedule:\n      interval: weekly\n    cooldown:\n      default-days: 7\n"
     )
+    .replace('\n', eol)
 }
 
-/// Whether entries can be appended in the standard's layout: the `updates:` list is the
-/// last top-level key and every entry already starts `  - package-ecosystem:`.
-fn appendable(config: &str) -> bool {
-    let last = config
-        .lines()
-        .rfind(|line| !line.trim().is_empty() && !line.starts_with([' ', '\t', '#']));
-    last.is_some_and(|line| strip_comment(line).trim_end() == "updates:")
-        && config
-            .lines()
-            .filter(|line| line.contains("package-ecosystem:"))
-            .all(|line| line.starts_with("  - package-ecosystem:"))
+/// A manifest directory this tool writes into YAML, a commit message and a pull request:
+/// ASCII letters, digits and `. _ - /`, no leading `-` or `..` in a part, a bounded length.
+fn safe_directory(directory: &str) -> bool {
+    directory.len() <= 100
+        && directory
+            .chars()
+            .all(|c| c.is_ascii_alphanumeric() || "._-/".contains(c))
+        && directory
+            .split('/')
+            .all(|part| !part.starts_with('-') && !part.contains(".."))
+}
+
+/// Replaces what would act on a terminal, so a name from a repository cannot.
+fn printable(text: &str) -> String {
+    text.chars()
+        .map(|c| {
+            if c.is_control() || crate::binaries::is_format(c) {
+                '?'
+            } else {
+                c
+            }
+        })
+        .collect()
+}
+
+/// The line ending to append with, when entries can be appended in the standard's layout:
+/// plain block style, one document, one line ending throughout, no tabs, `updates:` the
+/// last top-level key and holding at least one `  - package-ecosystem: <word>` entry.
+fn appendable(config: &str) -> Option<&'static str> {
+    let (crlf, lf) = (config.matches("\r\n").count(), config.matches('\n').count());
+    if config.contains('\t') || config.matches('\r').count() != crlf || (crlf > 0 && crlf != lf) {
+        return None;
+    }
+    let lines: Vec<&str> = config.lines().collect();
+    let last = lines
+        .iter()
+        .rposition(|line| !line.trim().is_empty() && !line.starts_with([' ', '#']))?;
+    if strip_comment(lines[last]).trim_end() != "updates:" {
+        return None;
+    }
+    let mut seen = false;
+    for line in &lines[..last] {
+        if line.starts_with("...") || (seen && line.starts_with("---")) {
+            return None;
+        }
+        seen |= !line.trim().is_empty() && !line.starts_with('#');
+    }
+    let mut entries = 0;
+    for line in &lines[last + 1..] {
+        if let Some(word) = line.strip_prefix("  - package-ecosystem: ") {
+            let word = strip_comment(word).trim_end();
+            if word.is_empty() || !word.chars().all(|c| c.is_ascii_lowercase() || c == '-') {
+                return None;
+            }
+            entries += 1;
+        } else if !line.trim().is_empty()
+            && !line.trim_start().starts_with('#')
+            && (entries == 0 || !line.starts_with("    "))
+        {
+            return None;
+        }
+    }
+    (entries > 0).then_some(if crlf > 0 { "\r\n" } else { "\n" })
 }
 
 enum Plan {
@@ -185,20 +239,23 @@ fn new_config(files: &Tree, existing: Option<&str>) -> Result<(String, Vec<Strin
     if missing.is_empty() {
         return Err("no ecosystem to add".to_owned());
     }
-    let entries: String = missing.iter().map(entry).collect();
-    let content = match existing {
-        None => format!("version: 2\nupdates:\n{entries}"),
-        Some(config) if appendable(config) => {
-            let newline = if config.ends_with('\n') { "" } else { "\n" };
-            format!("{config}{newline}{entries}")
-        }
-        Some(_) => {
-            return Err(
-                "its Dependabot file does not end with the standard updates list; edit it by hand"
-                    .to_owned(),
-            );
-        }
-    };
+    if let Some((_, directory)) = missing.iter().find(|(_, d)| !safe_directory(d)) {
+        return Err(format!(
+            "the manifest directory `{}` has a name this tool does not write; edit by hand",
+            printable(directory)
+        ));
+    }
+    let mut head = "version: 2\nupdates:".to_owned();
+    let mut eol = "\n";
+    if let Some(config) = existing {
+        eol = appendable(config).ok_or_else(|| {
+            "its Dependabot file does not end with the standard updates list; edit it by hand"
+                .to_owned()
+        })?;
+        head = config.trim_end().to_owned();
+    }
+    let entries: String = missing.iter().map(|m| entry(m, eol)).collect();
+    let content = format!("{head}{eol}{entries}");
     let adds = missing
         .iter()
         .map(|(ecosystem, directory)| format!("{ecosystem} {directory}"))
@@ -220,11 +277,8 @@ fn plan_dependabot(api: &dyn Api, owner: &str, name: &str, date: &str) -> Result
         Err(reason) => return Ok(Plan::Skip(reason)),
     };
     let branch = format!("{BRANCH_PREFIX}dependabot-{date}");
-    let ref_path = format!("repos/{owner}/{name}/git/ref/heads/{branch}");
-    match api.get(&ref_path, false)?.status {
-        404 => {}
-        200 => return Ok(Plan::Skip(format!("branch {branch} already exists"))),
-        status => return Err(format!("GET {ref_path}: HTTP {status}")),
+    if let Some(skip) = earlier_run(api, owner, name)? {
+        return Ok(Plan::Skip(skip));
     }
     let head = get_json(api, &format!("repos/{owner}/{name}/branches/{base}"))?;
     Ok(Plan::Change(Box::new(Change {
@@ -238,6 +292,32 @@ fn plan_dependabot(api: &dyn Api, owner: &str, name: &str, date: &str) -> Result
         existing_sha: path.and_then(|path| files.get(path).map(|blob| blob.sha.clone())),
         adds,
     })))
+}
+
+/// A branch from any earlier run: skip when it has an open pull request, fail when it
+/// has none (a write that stopped part way).
+fn earlier_run(api: &dyn Api, owner: &str, name: &str) -> Result<Option<String>, String> {
+    let path = format!("repos/{owner}/{name}/git/matching-refs/heads/{BRANCH_PREFIX}dependabot-");
+    let refs = get_json(api, &path)?;
+    let mut stranded = None;
+    for found in refs.as_array().into_iter().flatten() {
+        let branch = text(&found["ref"])
+            .trim_start_matches("refs/heads/")
+            .to_owned();
+        let pulls = format!("repos/{owner}/{name}/pulls?state=open&head={owner}:{branch}");
+        let open = get_json(api, &pulls)?;
+        if open.as_array().is_some_and(|open| !open.is_empty()) {
+            return Ok(Some(format!(
+                "branch {branch} already has an open pull request"
+            )));
+        }
+        stranded.get_or_insert(branch);
+    }
+    stranded.map_or(Ok(None), |branch| {
+        Err(format!(
+            "stranded branch, no PR: {branch} exists with no open pull request; delete it or open the pull request by hand"
+        ))
+    })
 }
 
 /// What `--apply` was asked for.
@@ -340,7 +420,7 @@ Labels are repository settings read through the API, not a file a workflow syncs
     );
     for repo in repos {
         if let Status::Drift(detail) = &repo.items[0] {
-            let _ = writeln!(out, "- {}: {detail}", repo.name);
+            let _ = writeln!(out, "- {}: {}", repo.name, printable(detail));
         }
     }
 }

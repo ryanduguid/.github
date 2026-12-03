@@ -121,11 +121,15 @@ branch, commits the file to it and opens one draft pull request into the default
 for each repository in the plan. It never pushes to a default branch, never opens a
 pull request for a repository that is not in the report (`--repo` names must be in it)
 and refuses to run unless the signed-in account is the owner. A repository whose branch
-already exists is skipped, so a second run opens nothing twice. A Dependabot file that
-does not end with its `updates:` list in the standard layout is left for a person.
+already has an open pull request from an earlier run, on any date, is skipped, so a
+second run opens nothing twice; a branch left with no pull request (a write that stopped
+part way) is reported as 'stranded branch, no PR' and the run exits 3. A Dependabot file
+that is not plain block style with one document, one line ending and its `updates:` list
+last, or a repository with a manifest directory outside ASCII letters, digits and `. _ - /`,
+is left for a person. The new entries keep the file's own line ending.
 
 The tool makes 3 writes (a branch, a file on it and a pull request) and no others: it
-calls no settings, ruleset, secret or label endpoint. Labels are repository settings
+writes to no settings, ruleset, secret or label endpoint. Labels are repository settings
 that the standard keeps as repository labels, not as a file a workflow syncs, so the
 plan lists their drift for a person to set and `--apply` never changes them.
 

@@ -113,7 +113,7 @@ pub fn to_json(report: &Report) -> Value {
 }
 
 /// Report which of an owner's repositories drift from its .github standard.
-/// GET requests only: it never writes to a repository.
+/// It reads with GET requests; only `--apply --open-prs` writes, a branch, one file and a draft pull request.
 #[derive(Parser)]
 #[command(version)]
 pub struct Args {
@@ -127,7 +127,7 @@ pub struct Args {
     fail_on_drift: bool,
     /// Print the plan to add the missing Dependabot entries to each drifting repository,
     /// and the label drift, which it never changes. A dry run: nothing is written.
-    #[arg(long)]
+    #[arg(long, conflicts_with = "fail_on_drift")]
     apply: bool,
     /// With `--apply`, push a branch and open one draft pull request per repository.
     #[arg(long, requires = "apply")]
