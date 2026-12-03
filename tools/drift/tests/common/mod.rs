@@ -5,7 +5,8 @@
 
 use drift_report::api::{Api, Response};
 use drift_report::apply::{Change, Writer};
-use serde_json::Value;
+use drift_report::report::{Args, Parser, run};
+use serde_json::{Value, json};
 use std::cell::RefCell;
 use std::collections::BTreeMap;
 
@@ -107,4 +108,146 @@ impl Writer for Recorder {
         self.record("open_draft_pr", change)?;
         Ok(format!("https://example.test/{}/pull/1", change.repo))
     }
+}
+
+pub const DATE: &str = "2026-12-04";
+pub const BRANCH: &str = "ryan/drift-apply-dependabot-2026-12-04";
+pub const PREFIX: &str = "ryan/drift-apply-dependabot-";
+
+/// One fixture repository: its manifests and its Dependabot file.
+pub struct Repo {
+    pub name: &'static str,
+    pub paths: &'static [&'static str],
+    pub dependabot: Option<(&'static str, &'static str)>,
+}
+
+fn blobs(paths: &[&str]) -> Value {
+    let tree: Vec<Value> = paths
+        .iter()
+        .map(
+            |path| json!({ "path": path, "type": "blob", "mode": "100644", "sha": "a".repeat(40) }),
+        )
+        .collect();
+    json!({ "truncated": false, "tree": tree })
+}
+
+/// A repository's labels: the standard's for `fine`, none for the rest.
+fn labels(name: &str) -> Value {
+    if name == "fine" {
+        json!([
+            { "name": "bug", "color": "990024", "description": "Something isn't working" },
+            { "name": "enhancement", "color": "66023c", "description": "New feature or request" },
+            { "name": "question", "color": "e5e4e2", "description": "Further information is requested" },
+        ])
+    } else {
+        json!([])
+    }
+}
+
+fn listing(repos: &[Repo]) -> Value {
+    let listed: Vec<Value> = repos
+        .iter()
+        .map(|repo| json!({ "name": repo.name, "default_branch": "main", "fork": false, "archived": false }))
+        .collect();
+    json!(listed)
+}
+
+/// The clean scenario with its repositories replaced by `repos`, each on `main`.
+pub fn api_with(repos: &[Repo]) -> FakeApi {
+    let mut api = FakeApi::load("clean");
+    api.set(
+        "user/repos?affiliation=owner&per_page=100",
+        200,
+        &listing(repos),
+    );
+    for repo in repos {
+        let base = format!("repos/{OWNER}/{}", repo.name);
+        let mut paths = repo.paths.to_vec();
+        paths.extend(repo.dependabot.map(|(path, _)| path));
+        let answers = [
+            ("", 200, json!({ "default_branch": "main" })),
+            ("/labels?per_page=100", 200, labels(repo.name)),
+            ("/git/trees/main?recursive=1", 200, blobs(&paths)),
+            ("/rules/branches/main?per_page=100", 200, json!([])),
+            (
+                "/branches/main/protection",
+                404,
+                json!({ "message": "Branch not protected" }),
+            ),
+            (
+                "/branches/main",
+                200,
+                json!({ "commit": { "sha": "b".repeat(40) } }),
+            ),
+        ];
+        for (suffix, status, body) in answers {
+            api.set(&format!("{base}{suffix}"), status, &body);
+        }
+        if let Some((path, body)) = repo.dependabot {
+            api.set(
+                &format!("{base}/contents/{path}?ref=main"),
+                200,
+                &json!(body),
+            );
+        }
+        api.set(
+            &format!("{base}/git/matching-refs/heads/{PREFIX}"),
+            200,
+            &json!([]),
+        );
+    }
+    api
+}
+
+pub fn go(
+    api: &FakeApi,
+    writer: &dyn drift_report::apply::Writer,
+    args: &[&str],
+) -> (u8, String, String) {
+    let (mut out, mut err) = (Vec::new(), Vec::new());
+    let code = run(
+        Args::try_parse_from(
+            ["drift-report", OWNER]
+                .into_iter()
+                .chain(args.iter().copied()),
+        ),
+        api,
+        writer,
+        DATE,
+        &mut out,
+        &mut err,
+    );
+    (
+        code,
+        String::from_utf8(out).expect("utf-8"),
+        String::from_utf8(err).expect("utf-8"),
+    )
+}
+
+/// The plan's Dependabot section, without the label drift after it.
+pub fn dependabot_section(out: &str) -> &str {
+    out.split("### Labels").next().expect("a section")
+}
+
+pub const TIDY: &str =
+    "version: 2\nupdates:\n  - package-ecosystem: github-actions\n    directory: /\n";
+
+pub fn estate() -> Vec<Repo> {
+    vec![
+        Repo {
+            name: "fresh",
+            paths: &["Cargo.toml", "app/package.json", ".github/workflows/ci.yml"],
+            dependabot: None,
+        },
+        Repo {
+            name: "short",
+            paths: &["Cargo.toml", ".github/workflows/ci.yml"],
+            dependabot: Some((".github/dependabot.yaml", TIDY.trim_end())),
+        },
+        Repo {
+            name: "fine",
+            paths: &[".github/workflows/ci.yml"],
+            dependabot: Some((".github/dependabot.yml", TIDY)),
+        },
+    ]
 }
