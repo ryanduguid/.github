@@ -1,0 +1,147 @@
+//! `GhCli`'s writes against a stand-in `gh` script, so no request leaves the machine.
+#![cfg(unix)]
+
+use drift_report::api::GhCli;
+use drift_report::apply::{Change, Writer};
+use std::os::unix::fs::PermissionsExt;
+use std::path::Path;
+
+const FAKE_GH: &str = r#"#!/bin/sh
+d="$(dirname "$0")"
+printf '%s\n' "$*" >> "$d/calls"
+cat > "$d/stdin"
+case "$*" in
+  */broken/*) echo "gh: boom" >&2; exit 1 ;;
+  */denied/*) printf 'HTTP/2.0 403 Forbidden\r\n\r\n{}'; exit 0 ;;
+  */nourl/pulls) printf 'HTTP/2.0 201 Created\r\n\r\n{}'; exit 0 ;;
+  */pulls) printf 'HTTP/2.0 201 Created\r\n\r\n{"html_url":"https://github.com/o/r/pull/9"}'; exit 0 ;;
+esac
+printf 'HTTP/2.0 201 Created\r\n\r\n{}'
+"#;
+
+fn change(repo: &str, content: &str, existing_sha: Option<&str>) -> Change {
+    Change {
+        owner: "o".to_owned(),
+        repo: repo.to_owned(),
+        base: "main".to_owned(),
+        base_sha: "b".repeat(40),
+        branch: "ryan/drift-apply-dependabot-2026-12-04".to_owned(),
+        path: ".github/dependabot.yml".to_owned(),
+        content: content.to_owned(),
+        existing_sha: existing_sha.map(str::to_owned),
+        adds: vec!["cargo /".to_owned(), "npm /app".to_owned()],
+    }
+}
+
+fn setup(name: &str) -> (GhCli, std::path::PathBuf) {
+    let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
+    std::fs::create_dir_all(&dir).expect("temp dir");
+    let program = dir.join("gh");
+    std::fs::write(&program, FAKE_GH).expect("script");
+    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    (GhCli { program }, dir)
+}
+
+fn read(dir: &Path, name: &str) -> String {
+    std::fs::read_to_string(dir.join(name)).expect(name)
+}
+
+#[test]
+fn each_write_is_one_typed_request_to_a_branch_contents_or_pull_endpoint() {
+    let (gh, dir) = setup("fake-gh-write");
+    gh.create_branch(&change("r", "", None)).expect("branch");
+    assert_eq!(
+        read(&dir, "stdin"),
+        format!(
+            "{{\"ref\":\"refs/heads/ryan/drift-apply-dependabot-2026-12-04\",\"sha\":\"{}\"}}",
+            "b".repeat(40)
+        )
+    );
+    gh.put_file(&change("r", "foobar", None)).expect("file");
+    let put = read(&dir, "stdin");
+    assert!(put.contains("\"content\":\"Zm9vYmFy\""), "{put}");
+    assert!(
+        put.contains("\"branch\":\"ryan/drift-apply-dependabot-2026-12-04\""),
+        "{put}"
+    );
+    assert!(
+        put.contains("\"message\":\"Add Dependabot entries for cargo /, npm /app\""),
+        "{put}"
+    );
+    assert!(!put.contains("\"sha\""), "{put}");
+    gh.put_file(&change("r", "f", Some("abc"))).expect("file");
+    let put = read(&dir, "stdin");
+    assert!(
+        put.contains("\"content\":\"Zg==\"") && put.contains("\"sha\":\"abc\""),
+        "{put}"
+    );
+    gh.put_file(&change("r", "fo", None)).expect("file");
+    assert!(read(&dir, "stdin").contains("\"content\":\"Zm8=\""));
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn the_pull_request_is_a_draft_into_the_base_and_only_three_endpoints_are_used() {
+    let (gh, dir) = setup("fake-gh-write-pull");
+    gh.create_branch(&change("r", "", None)).expect("branch");
+    gh.put_file(&change("r", "", None)).expect("file");
+    let url = gh.open_draft_pr(&change("r", "", None)).expect("pull");
+    assert_eq!(url, "https://github.com/o/r/pull/9");
+    let pull = read(&dir, "stdin");
+    assert!(
+        pull.contains("\"draft\":true") && pull.contains("\"base\":\"main\""),
+        "{pull}"
+    );
+    assert!(pull.contains("the standard in o/.github"), "{pull}");
+
+    let calls = read(&dir, "calls");
+    let lines: Vec<&str> = calls.lines().collect();
+    assert_eq!(
+        lines,
+        [
+            "api --method POST --include --input - repos/o/r/git/refs",
+            "api --method PUT --include --input - repos/o/r/contents/.github/dependabot.yml",
+            "api --method POST --include --input - repos/o/r/pulls",
+        ]
+    );
+    for line in lines {
+        for settings in [
+            "labels",
+            "rulesets",
+            "rules",
+            "protection",
+            "secrets",
+            "actions",
+            "hooks",
+            "DELETE",
+        ] {
+            assert!(!line.contains(settings), "{line}");
+        }
+    }
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn a_refusal_or_a_missing_url_is_an_error() {
+    let (gh, dir) = setup("fake-gh-write-errors");
+    assert_eq!(
+        gh.create_branch(&change("broken", "", None)),
+        Err("POST repos/o/broken/git/refs: gh: boom".to_owned())
+    );
+    assert_eq!(
+        gh.put_file(&change("denied", "", None)),
+        Err("PUT repos/o/denied/contents/.github/dependabot.yml: HTTP 403".to_owned())
+    );
+    assert_eq!(
+        gh.open_draft_pr(&change("nourl", "", None)),
+        Err("POST repos/o/nourl/pulls: no html_url in the answer".to_owned())
+    );
+    let absent = GhCli {
+        program: dir.join("absent"),
+    };
+    let error = absent
+        .create_branch(&change("r", "", None))
+        .expect_err("no program");
+    assert!(error.starts_with("cannot run"), "{error}");
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}

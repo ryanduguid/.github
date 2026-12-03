@@ -1,6 +1,6 @@
 mod common;
 
-use common::{FakeApi, OWNER};
+use common::{FakeApi, NoWrites, OWNER};
 use drift_report::report::{Args, Parser, markdown, run, to_json};
 use drift_report::{Label, Standard, Status, build, load_standard};
 use serde_json::{Value, json};
@@ -193,6 +193,8 @@ fn run_with(api: &FakeApi, args: &[&str]) -> (u8, String, String) {
     let code = run(
         Args::try_parse_from(std::iter::once("drift-report").chain(args.iter().copied())),
         api,
+        &NoWrites,
+        "2026-12-04",
         &mut out,
         &mut err,
     );

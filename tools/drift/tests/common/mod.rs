@@ -4,7 +4,9 @@
 #![allow(dead_code, reason = "each test crate uses a different part")]
 
 use drift_report::api::{Api, Response};
+use drift_report::apply::{Change, Writer};
 use serde_json::Value;
+use std::cell::RefCell;
 use std::collections::BTreeMap;
 
 pub const OWNER: &str = "fixture-owner";
@@ -56,5 +58,53 @@ fn response(entry: &Value) -> Response {
         status: u16::try_from(entry["status"].as_u64().expect("status")).expect("u16 status"),
         next: entry["next"].as_str().map(str::to_owned),
         body,
+    }
+}
+
+/// A writer for tests that must make no write: any call fails the test.
+pub struct NoWrites;
+
+impl Writer for NoWrites {
+    fn create_branch(&self, _: &Change) -> Result<(), String> {
+        panic!("create_branch called")
+    }
+    fn put_file(&self, _: &Change) -> Result<(), String> {
+        panic!("put_file called")
+    }
+    fn open_draft_pr(&self, _: &Change) -> Result<String, String> {
+        panic!("open_draft_pr called")
+    }
+}
+
+/// A writer that records each call and fails the one named by `fail_on`.
+#[derive(Default)]
+pub struct Recorder {
+    pub calls: RefCell<Vec<(String, Change)>>,
+    pub fail_on: Option<&'static str>,
+}
+
+impl Recorder {
+    fn record(&self, call: &'static str, change: &Change) -> Result<(), String> {
+        self.calls
+            .borrow_mut()
+            .push((call.to_owned(), change.clone()));
+        if self.fail_on == Some(call) {
+            Err(format!("{call} refused"))
+        } else {
+            Ok(())
+        }
+    }
+}
+
+impl Writer for Recorder {
+    fn create_branch(&self, change: &Change) -> Result<(), String> {
+        self.record("create_branch", change)
+    }
+    fn put_file(&self, change: &Change) -> Result<(), String> {
+        self.record("put_file", change)
+    }
+    fn open_draft_pr(&self, change: &Change) -> Result<String, String> {
+        self.record("open_draft_pr", change)?;
+        Ok(format!("https://example.test/{}/pull/1", change.repo))
     }
 }

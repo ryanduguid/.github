@@ -1,9 +1,12 @@
 //! Reports which of an owner's repositories drift from the standard its `.github`
 //! repository sets: the labels the issue forms apply, a Dependabot entry for each
 //! ecosystem in the tree, the attribution caller's pin, the commit-msg hook, the
-//! required attribution check and declared binaries. It sends GET requests only.
+//! required attribution check and declared binaries. It sends GET requests only,
+//! except under `--apply --open-prs`, which [`apply`] confines to a branch, a file and a draft
+//! pull request.
 
 pub mod api;
+pub mod apply;
 pub mod binaries;
 pub mod report;
 
@@ -82,7 +85,7 @@ pub(crate) struct Blob {
 }
 
 /// A repository's files: each blob's path, Git SHA and blob kind.
-type Tree = BTreeMap<String, Blob>;
+pub(crate) type Tree = BTreeMap<String, Blob>;
 
 fn blob_kind(mode: Option<&str>) -> BlobKind {
     match mode {
@@ -92,7 +95,12 @@ fn blob_kind(mode: Option<&str>) -> BlobKind {
     }
 }
 
-fn tree(api: &dyn Api, owner: &str, repo: &str, branch: &str) -> Result<Option<Tree>, String> {
+pub(crate) fn tree(
+    api: &dyn Api,
+    owner: &str,
+    repo: &str,
+    branch: &str,
+) -> Result<Option<Tree>, String> {
     let path = format!("repos/{owner}/{repo}/git/trees/{branch}?recursive=1");
     let response = api.get(&path, false)?;
     if response.status == 409 {
@@ -122,11 +130,11 @@ fn tree(api: &dyn Api, owner: &str, repo: &str, branch: &str) -> Result<Option<T
     ))
 }
 
-fn text(value: &Value) -> String {
+pub(crate) fn text(value: &Value) -> String {
     value.as_str().unwrap_or_default().to_owned()
 }
 
-fn contents(owner: &str, repo: &str, path: &str, branch: &str) -> String {
+pub(crate) fn contents(owner: &str, repo: &str, path: &str, branch: &str) -> String {
     format!("repos/{owner}/{repo}/contents/{path}?ref={branch}")
 }
 
@@ -218,7 +226,7 @@ pub fn form_labels(form: &str) -> Vec<String> {
 
 /// Drops a YAML comment: a `#` after a space or tab (or at the start), outside quotes.
 /// Inside double quotes a backslash escapes the next character.
-fn strip_comment(value: &str) -> &str {
+pub(crate) fn strip_comment(value: &str) -> &str {
     let mut quote = None;
     let mut previous = ' ';
     let mut escaped = false;
@@ -406,10 +414,25 @@ pub fn configured_ecosystems(config: &str) -> BTreeSet<String> {
         .collect()
 }
 
-fn covered(needed: &str, configured: &BTreeSet<String>) -> bool {
+pub(crate) fn covered(needed: &str, configured: &BTreeSet<String>) -> bool {
     configured.contains(needed)
         || (needed == "pip" && configured.contains("uv"))
         || (needed == "npm" && configured.contains("bun"))
+}
+
+/// Each Dependabot ecosystem the tree needs, with the directory of each manifest.
+pub(crate) fn needed(files: &Tree) -> BTreeSet<(&'static str, String)> {
+    files
+        .keys()
+        .filter_map(|path| {
+            let name = ecosystem(path)?;
+            let dir = path
+                .rsplit_once('/')
+                .filter(|_| name != "github-actions")
+                .map_or("", |(dir, _)| dir);
+            Some((name, format!("/{dir}")))
+        })
+        .collect()
 }
 
 fn dependabot_status(files: &Tree, read: impl Fn(&str) -> Result<String, String>) -> Status {
@@ -421,10 +444,10 @@ fn dependabot_status(files: &Tree, read: impl Fn(&str) -> Result<String, String>
         Ok(config) => configured_ecosystems(&config),
         Err(error) => return Status::Unreadable(error),
     };
-    let missing: BTreeSet<&str> = files
-        .keys()
-        .filter_map(|path| ecosystem(path))
-        .filter(|needed| !covered(needed, &configured))
+    let missing: BTreeSet<&str> = needed(files)
+        .into_iter()
+        .map(|(name, _)| name)
+        .filter(|name| !covered(name, &configured))
         .collect();
     verdict(
         missing

@@ -79,7 +79,7 @@ the run. To give a new repository a badge, add it to the list in that workflow.
 
 ## Drift report
 
-`tools/drift` is a read-only Rust tool that lists which of an owner's
+`tools/drift` is a Rust tool that lists which of an owner's
 repositories, forks and archived ones aside, differ from the standard this
 repository sets:
 
@@ -99,9 +99,35 @@ cargo run --release -- ryanduguid --json drift.json
 
 It prints a Markdown table, writes JSON with `--json` and exits 0; with
 `--fail-on-drift` it exits 1 when any repository drifts. It exits 2 on a usage
-error and 3 when no report could be made. It sends GET requests
-only, through the `gh` CLI, which uses `GH_TOKEN`, `GITHUB_TOKEN` or its stored
-login.
+error and 3 when no report could be made. Without `--apply` it sends GET
+requests only, through the `gh` CLI, which uses `GH_TOKEN`, `GITHUB_TOKEN` or its
+stored login.
+
+### Applying the Dependabot fix
+
+`--apply` turns the Dependabot column into a plan: for each drifting repository it
+prints the file it would write, either a new `.github/dependabot.yml` or entries
+appended to the existing file, with one weekly entry and a 7 day cooldown for each
+ecosystem that has none. It is a dry run: nothing is written.
+
+```sh
+cargo run --release -- ryanduguid --apply                    # print the plan
+cargo run --release -- ryanduguid --apply --open-prs         # open the draft pull requests
+cargo run --release -- ryanduguid --apply --open-prs --repo ryanduguid.github.io
+```
+
+`--open-prs` creates the branch `ryan/drift-apply-dependabot-<date>` from the default
+branch, commits the file to it and opens one draft pull request into the default branch,
+for each repository in the plan. It never pushes to a default branch, never opens a
+pull request for a repository that is not in the report (`--repo` names must be in it)
+and refuses to run unless the signed-in account is the owner. A repository whose branch
+already exists is skipped, so a second run opens nothing twice. A Dependabot file that
+does not end with its `updates:` list in the standard layout is left for a person.
+
+The tool makes 3 writes (a branch, a file on it and a pull request) and no others: it
+calls no settings, ruleset, secret or label endpoint. Labels are repository settings
+that the standard keeps as repository labels, not as a file a workflow syncs, so the
+plan lists their drift for a person to set and `--apply` never changes them.
 
 The `Drift report` workflow runs it every Monday and on demand, writing the
 table to the job summary and the JSON to an artefact. Its job token reads public
