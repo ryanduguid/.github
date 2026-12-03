@@ -308,6 +308,26 @@ fn refusal(api: &dyn Api, report: &Report, options: &Options) -> Option<String> 
         .then(|| "--open-prs writes only to the signed-in account's own repositories".to_owned())
 }
 
+fn print_header(out: &mut dyn Write, owner: &str, open_prs: bool) {
+    let _ = writeln!(
+        out,
+        "## Drift apply plan for {owner}
+"
+    );
+    let _ = writeln!(
+        out,
+        "{}
+
+### Dependabot
+",
+        if open_prs {
+            "Opening one draft pull request per repository."
+        } else {
+            "Dry run: nothing is written. Add `--open-prs` to push a branch and open one draft pull request per repository."
+        }
+    );
+}
+
 /// The label drift, listed and never applied.
 fn print_labels(out: &mut dyn Write, repos: &[&RepoReport]) {
     let _ = writeln!(
@@ -341,23 +361,7 @@ pub fn run(
         return 2;
     }
     let owner = &report.owner;
-    let _ = writeln!(
-        out,
-        "## Drift apply plan for {owner}
-"
-    );
-    let _ = writeln!(
-        out,
-        "{}
-
-### Dependabot
-",
-        if options.open_prs {
-            "Opening one draft pull request per repository."
-        } else {
-            "Dry run: nothing is written. Add `--open-prs` to push a branch and open one draft pull request per repository."
-        }
-    );
+    print_header(out, owner, options.open_prs);
     let chosen: Vec<_> = report
         .repositories
         .iter()

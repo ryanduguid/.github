@@ -39,17 +39,21 @@ fn labels(name: &str) -> Value {
     }
 }
 
-/// The clean scenario with its repositories replaced by `repos`, each on `main`.
-fn api_with(repos: &[Repo]) -> FakeApi {
-    let mut api = FakeApi::load("clean");
-    let listing: Vec<Value> = repos
+fn listing(repos: &[Repo]) -> Value {
+    let listed: Vec<Value> = repos
         .iter()
         .map(|repo| json!({ "name": repo.name, "default_branch": "main", "fork": false, "archived": false }))
         .collect();
+    json!(listed)
+}
+
+/// The clean scenario with its repositories replaced by `repos`, each on `main`.
+fn api_with(repos: &[Repo]) -> FakeApi {
+    let mut api = FakeApi::load("clean");
     api.set(
         "user/repos?affiliation=owner&per_page=100",
         200,
-        &json!(listing),
+        &listing(repos),
     );
     for repo in repos {
         let base = format!("repos/{OWNER}/{}", repo.name);
