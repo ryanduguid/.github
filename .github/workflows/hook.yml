@@ -42,6 +42,8 @@ jobs:
         run: bash tests/test_commit_msg_hook.sh
       - name: Run this repository's extra hook cases
         run: bash tests/test_commit_msg_hook_cases.sh
+      - name: Test the Scorecard badges step
+        run: bash tests/test_scorecard_badges.sh
 
   # kcov reads the hook's shell lines; measure.sh fails this job below 100% of
   # lines. Ubuntu ships no kcov package, so the current stable release is built
