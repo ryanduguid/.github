@@ -12,7 +12,8 @@ printf '%s\n' "$*" >> "$d/calls"
 cat > "$d/stdin"
 case "$*" in
   */broken/*) echo "gh: boom" >&2; exit 1 ;;
-  */denied/*) printf 'HTTP/2.0 403 Forbidden\r\n\r\n{}'; exit 0 ;;
+  */denied/*) printf 'HTTP/2.0 403 Forbidden\r\n\r\n%s' '{"message":"Not allowed\u001b here"}'; exit 0 ;;
+  */bare/*) printf 'HTTP/2.0 500 Error\r\n\r\n{}'; exit 0 ;;
   */nourl/pulls) printf 'HTTP/2.0 201 Created\r\n\r\n{}'; exit 0 ;;
   */pulls) printf 'HTTP/2.0 201 Created\r\n\r\n{"html_url":"https://github.com/o/r/pull/9"}'; exit 0 ;;
 esac
@@ -25,7 +26,7 @@ fn change(repo: &str, content: &str, existing_sha: Option<&str>) -> Change {
         repo: repo.to_owned(),
         base: "main".to_owned(),
         base_sha: "b".repeat(40),
-        branch: "ryan/drift-apply-dependabot-2026-12-04".to_owned(),
+        branch: "ryan/drift-apply-dependabot".to_owned(),
         path: ".github/dependabot.yml".to_owned(),
         content: content.to_owned(),
         existing_sha: existing_sha.map(str::to_owned),
@@ -53,7 +54,7 @@ fn each_write_is_one_typed_request_to_a_branch_contents_or_pull_endpoint() {
     assert_eq!(
         read(&dir, "stdin"),
         format!(
-            "{{\"ref\":\"refs/heads/ryan/drift-apply-dependabot-2026-12-04\",\"sha\":\"{}\"}}",
+            "{{\"ref\":\"refs/heads/ryan/drift-apply-dependabot\",\"sha\":\"{}\"}}",
             "b".repeat(40)
         )
     );
@@ -61,11 +62,11 @@ fn each_write_is_one_typed_request_to_a_branch_contents_or_pull_endpoint() {
     let put = read(&dir, "stdin");
     assert!(put.contains("\"content\":\"Zm9vYmFy\""), "{put}");
     assert!(
-        put.contains("\"branch\":\"ryan/drift-apply-dependabot-2026-12-04\""),
+        put.contains("\"branch\":\"ryan/drift-apply-dependabot\""),
         "{put}"
     );
     assert!(
-        put.contains("\"message\":\"Add Dependabot entries for cargo /, npm /app\""),
+        put.contains("\"message\":\"Add missing Dependabot entries\""),
         "{put}"
     );
     assert!(!put.contains("\"sha\""), "{put}");
@@ -130,7 +131,14 @@ fn a_refusal_or_a_missing_url_is_an_error() {
     );
     assert_eq!(
         gh.put_file(&change("denied", "", None)),
-        Err("PUT repos/o/denied/contents/.github/dependabot.yml: HTTP 403".to_owned())
+        Err(
+            "PUT repos/o/denied/contents/.github/dependabot.yml: HTTP 403: Not allowed? here"
+                .to_owned()
+        )
+    );
+    assert_eq!(
+        gh.put_file(&change("bare", "", None)),
+        Err("PUT repos/o/bare/contents/.github/dependabot.yml: HTTP 500".to_owned())
     );
     assert_eq!(
         gh.open_draft_pr(&change("nourl", "", None)),
@@ -143,5 +151,29 @@ fn a_refusal_or_a_missing_url_is_an_error() {
         .create_branch(&change("r", "", None))
         .expect_err("no program");
     assert!(error.starts_with("cannot run"), "{error}");
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
+fn the_title_and_message_keep_one_length_however_many_pairs_are_added() {
+    let (gh, dir) = setup("fake-gh-write-many");
+    let mut many = change("r", "", None);
+    many.adds = (0..12)
+        .map(|n| format!("cargo /crates/member-{n}"))
+        .collect();
+    gh.put_file(&many).expect("file");
+    let put = read(&dir, "stdin");
+    gh.open_draft_pr(&many).expect("pull");
+    let pull = read(&dir, "stdin");
+    for sent in [&put, &pull] {
+        let sent: serde_json::Value = serde_json::from_str(sent).expect("json");
+        let title = sent["title"].as_str().or(sent["message"].as_str());
+        assert_eq!(title, Some("Add missing Dependabot entries"));
+    }
+    let pull: serde_json::Value = serde_json::from_str(&pull).expect("json");
+    let body = pull["body"].as_str().expect("body");
+    for pair in &many.adds {
+        assert!(body.contains(pair.as_str()), "{body}");
+    }
     std::fs::remove_dir_all(&dir).expect("clean up");
 }

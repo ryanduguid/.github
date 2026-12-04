@@ -110,9 +110,7 @@ impl Writer for Recorder {
     }
 }
 
-pub const DATE: &str = "2026-12-04";
-pub const BRANCH: &str = "ryan/drift-apply-dependabot-2026-12-04";
-pub const PREFIX: &str = "ryan/drift-apply-dependabot-";
+pub use drift_report::apply::BRANCH;
 
 /// One fixture repository: its manifests and its Dependabot file.
 pub struct Repo {
@@ -191,7 +189,7 @@ pub fn api_with(repos: &[Repo]) -> FakeApi {
             );
         }
         api.set(
-            &format!("{base}/git/matching-refs/heads/{PREFIX}"),
+            &format!("{base}/git/matching-refs/heads/{BRANCH}"),
             200,
             &json!([]),
         );
@@ -213,7 +211,6 @@ pub fn go(
         ),
         api,
         writer,
-        DATE,
         &mut out,
         &mut err,
     );

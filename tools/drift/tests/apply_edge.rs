@@ -1,8 +1,6 @@
 mod common;
 
-use common::{
-    BRANCH, NoWrites, OWNER, PREFIX, Recorder, Repo, api_with, dependabot_section, estate, go,
-};
+use common::{BRANCH, NoWrites, OWNER, Recorder, Repo, api_with, dependabot_section, estate, go};
 use drift_report::apply::base64;
 use serde_json::{Value, json};
 
@@ -20,7 +18,7 @@ fn open_pulls(branch: &str, repo: &str) -> String {
 }
 
 fn refs_path(repo: &str) -> String {
-    format!("repos/{OWNER}/{repo}/git/matching-refs/heads/{PREFIX}")
+    format!("repos/{OWNER}/{repo}/git/matching-refs/heads/{BRANCH}")
 }
 
 #[test]

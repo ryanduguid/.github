@@ -194,7 +194,6 @@ fn run_with(api: &FakeApi, args: &[&str]) -> (u8, String, String) {
         Args::try_parse_from(std::iter::once("drift-report").chain(args.iter().copied())),
         api,
         &NoWrites,
-        "2026-12-04",
         &mut out,
         &mut err,
     );

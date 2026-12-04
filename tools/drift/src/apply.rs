@@ -15,8 +15,8 @@ use serde_json::json;
 use std::collections::BTreeSet;
 use std::io::Write;
 
-/// Every branch this tool creates starts with this, then what it changes and the date.
-pub const BRANCH_PREFIX: &str = "ryan/drift-apply-";
+/// The branch this tool creates. Branches from older runs began with this and a date.
+pub const BRANCH: &str = "ryan/drift-apply-dependabot";
 const PATHS: [&str; 2] = [".github/dependabot.yml", ".github/dependabot.yaml"];
 
 /// One file change in one repository, with the branch that carries it.
@@ -58,9 +58,8 @@ pub trait Writer {
     fn open_draft_pr(&self, change: &Change) -> Result<String, String>;
 }
 
-fn title(change: &Change) -> String {
-    format!("Add Dependabot entries for {}", change.adds.join(", "))
-}
+/// A fixed length, so it never passes GitHub's title limit; the pairs go in the body.
+const TITLE: &str = "Add missing Dependabot entries";
 
 impl Writer for GhCli {
     fn create_branch(&self, change: &Change) -> Result<(), String> {
@@ -76,7 +75,7 @@ impl Writer for GhCli {
             change.owner, change.repo, change.path
         );
         let mut body = json!({
-            "message": title(change),
+            "message": TITLE,
             "content": base64(change.content.as_bytes()),
             "branch": change.branch,
         });
@@ -89,7 +88,7 @@ impl Writer for GhCli {
     fn open_draft_pr(&self, change: &Change) -> Result<String, String> {
         let path = format!("repos/{}/{}/pulls", change.owner, change.repo);
         let body = json!({
-            "title": title(change),
+            "title": TITLE,
             "head": change.branch,
             "base": change.base,
             "draft": true,
@@ -128,26 +127,6 @@ pub fn base64(bytes: &[u8]) -> String {
     out
 }
 
-/// The date as `YYYY-MM-DD` (UTC) for a count of seconds since the Unix epoch.
-#[must_use]
-pub fn civil_date(seconds: u64) -> String {
-    let z = seconds / 86_400 + 719_468;
-    let era = z / 146_097;
-    let day_of_era = z % 146_097;
-    let year_of_era =
-        (day_of_era - day_of_era / 1460 + day_of_era / 36_524 - day_of_era / 146_096) / 365;
-    let day_of_year = day_of_era - (365 * year_of_era + year_of_era / 4 - year_of_era / 100);
-    let month_index = (5 * day_of_year + 2) / 153;
-    let day = day_of_year - (153 * month_index + 2) / 5 + 1;
-    let month = if month_index < 10 {
-        month_index + 3
-    } else {
-        month_index - 9
-    };
-    let year = year_of_era + era * 400 + u64::from(month <= 2);
-    format!("{year:04}-{month:02}-{day:02}")
-}
-
 fn entry((ecosystem, directory): &(&str, String), eol: &str) -> String {
     format!(
         "  - package-ecosystem: {ecosystem}\n    directory: \"{directory}\"\n    schedule:\n      interval: weekly\n    cooldown:\n      default-days: 7\n"
@@ -168,7 +147,7 @@ fn safe_directory(directory: &str) -> bool {
 }
 
 /// Replaces what would act on a terminal, so a name from a repository cannot.
-fn printable(text: &str) -> String {
+pub(crate) fn printable(text: &str) -> String {
     text.chars()
         .map(|c| {
             if c.is_control() || crate::binaries::is_format(c) {
@@ -263,7 +242,7 @@ fn new_config(files: &Tree, existing: Option<&str>) -> Result<(String, Vec<Strin
     Ok((content, adds))
 }
 
-fn plan_dependabot(api: &dyn Api, owner: &str, name: &str, date: &str) -> Result<Plan, String> {
+fn plan_dependabot(api: &dyn Api, owner: &str, name: &str) -> Result<Plan, String> {
     let base = text(&get_json(api, &format!("repos/{owner}/{name}"))?["default_branch"]);
     let Some(files) = tree(api, owner, name, &base)? else {
         return Ok(Plan::Skip("empty repository".to_owned()));
@@ -276,7 +255,6 @@ fn plan_dependabot(api: &dyn Api, owner: &str, name: &str, date: &str) -> Result
         Ok(found) => found,
         Err(reason) => return Ok(Plan::Skip(reason)),
     };
-    let branch = format!("{BRANCH_PREFIX}dependabot-{date}");
     if let Some(skip) = earlier_run(api, owner, name)? {
         return Ok(Plan::Skip(skip));
     }
@@ -286,7 +264,7 @@ fn plan_dependabot(api: &dyn Api, owner: &str, name: &str, date: &str) -> Result
         repo: name.to_owned(),
         base,
         base_sha: text(&head["commit"]["sha"]),
-        branch,
+        branch: BRANCH.to_owned(),
         path: path.unwrap_or(PATHS[0]).to_owned(),
         content,
         existing_sha: path.and_then(|path| files.get(path).map(|blob| blob.sha.clone())),
@@ -297,7 +275,7 @@ fn plan_dependabot(api: &dyn Api, owner: &str, name: &str, date: &str) -> Result
 /// A branch from any earlier run: skip when it has an open pull request, fail when it
 /// has none (a write that stopped part way).
 fn earlier_run(api: &dyn Api, owner: &str, name: &str) -> Result<Option<String>, String> {
-    let path = format!("repos/{owner}/{name}/git/matching-refs/heads/{BRANCH_PREFIX}dependabot-");
+    let path = format!("repos/{owner}/{name}/git/matching-refs/heads/{BRANCH}");
     let refs = get_json(api, &path)?;
     let mut stranded = None;
     for found in refs.as_array().into_iter().flatten() {
@@ -325,7 +303,6 @@ pub struct Options<'a> {
     pub open_prs: bool,
     /// Repositories to limit it to; each must be in the report.
     pub only: &'a [String],
-    pub date: &'a str,
 }
 
 /// The plan's line for one repository, after opening its pull request when asked.
@@ -335,7 +312,7 @@ fn plan_line(
     (owner, name): (&str, &str),
     options: &Options,
 ) -> Result<String, String> {
-    let change = match plan_dependabot(api, owner, name, options.date)? {
+    let change = match plan_dependabot(api, owner, name)? {
         Plan::Skip(reason) => return Ok(format!("skipped, {reason}")),
         Plan::Change(change) => change,
     };
@@ -447,14 +424,26 @@ pub fn run(
         .iter()
         .filter(|repo| options.only.is_empty() || options.only.contains(&repo.name))
         .collect();
-    let drifting: Vec<_> = chosen
-        .iter()
-        .filter(|repo| matches!(repo.items[1], Status::Drift(_)))
-        .collect();
+    let mut failed = false;
+    let mut drifting = Vec::new();
+    for repo in &chosen {
+        match &repo.items[1] {
+            Status::Drift(_) => drifting.push(repo),
+            Status::Unreadable(detail) => {
+                failed = true;
+                let _ = writeln!(
+                    err,
+                    "drift-report: {}: Dependabot not read: {}",
+                    repo.name,
+                    printable(detail)
+                );
+            }
+            _ => {}
+        }
+    }
     if drifting.is_empty() {
         let _ = writeln!(out, "No repository needs a Dependabot change.");
     }
-    let mut failed = false;
     for repo in drifting {
         match plan_line(api, writer, (owner, &repo.name), options) {
             Ok(line) => {

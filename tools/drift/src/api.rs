@@ -46,7 +46,13 @@ impl GhCli {
         let mut command = Command::new(&self.program);
         command.args(["api", "--method", method, "--include", "--input", "-"]);
         let response = self.finish(command.arg(path), method, path, Some(body.to_string()))?;
-        success_for(response, method, path)
+        let reason = serde_json::from_str::<Value>(&response.body)
+            .ok()
+            .and_then(|sent| sent["message"].as_str().map(crate::apply::printable));
+        success_for(response, method, path).map_err(|error| match reason {
+            Some(reason) => format!("{error}: {reason}"),
+            None => error,
+        })
     }
 
     fn finish(

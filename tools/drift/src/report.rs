@@ -139,12 +139,11 @@ pub struct Args {
 
 /// Runs the parsed command line: 0 for a report, 1 for drift under `--fail-on-drift`, 2 for a
 /// usage error and 3 when no report could be made. Under `--apply` it prints the plan
-/// instead of the table, as [`apply::run`] describes; `today` dates the branch names.
+/// instead of the table, as [`apply::run`] describes.
 pub fn run(
     parsed: Result<Args, clap::Error>,
     api: &dyn Api,
     writer: &dyn Writer,
-    today: &str,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
@@ -172,7 +171,6 @@ pub fn run(
             let options = apply::Options {
                 open_prs: args.open_prs,
                 only: &args.repos,
-                date: today,
             };
             apply::run(api, writer, &report, &options, out, err)
         }

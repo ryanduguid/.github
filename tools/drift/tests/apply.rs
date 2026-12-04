@@ -1,11 +1,10 @@
 mod common;
 
 use common::{
-    BRANCH, DATE, FakeApi, NoWrites, OWNER, Recorder, Repo, TIDY, api_with, dependabot_section,
-    estate, go,
+    BRANCH, FakeApi, NoWrites, OWNER, Recorder, Repo, TIDY, api_with, dependabot_section, estate,
+    go,
 };
 use drift_report::api::{Api, Response};
-use drift_report::apply::{BRANCH_PREFIX, civil_date};
 use drift_report::report::{Args, Parser, run};
 use serde_json::json;
 
@@ -78,7 +77,6 @@ fn a_branch_is_never_the_default_branch_and_always_carries_the_prefix() {
         assert_eq!(change.base, "main");
         assert_ne!(change.branch, change.base);
         assert_eq!(change.branch, BRANCH);
-        assert!(change.branch.starts_with(BRANCH_PREFIX));
         assert_eq!(change.base_sha, "b".repeat(40));
         assert_eq!(change.owner, OWNER);
     }
@@ -175,7 +173,6 @@ fn writes_go_only_to_the_signed_in_accounts_repositories() {
             Args::try_parse_from(["drift-report", OWNER, "--apply", "--open-prs"]),
             &api,
             &NoWrites,
-            DATE,
             &mut out,
             &mut err,
         );
@@ -197,7 +194,6 @@ fn a_file_that_vanishes_after_the_report_fails_that_repository() {
         Args::try_parse_from(["drift-report", OWNER, "--apply"]),
         &api,
         &NoWrites,
-        DATE,
         &mut out,
         &mut err,
     );
@@ -322,14 +318,14 @@ fn a_repository_that_cannot_be_read_is_not_planned() {
         500,
         &json!({}),
     );
-    api.responses.remove(&format!("repos/{OWNER}/fresh"));
     let (code, out, err) = go(&api, &NoWrites, &["--apply"]);
     assert_eq!(code, 3);
     assert!(!dependabot_section(&out).contains("- short:"), "{out}");
     assert!(
-        err.contains("fresh: no fixture for repos/fixture-owner/fresh"),
+        err.contains("short: Dependabot not read: ") && err.contains("HTTP 500"),
         "{err}"
     );
+    assert!(dependabot_section(&out).contains("- fresh:"), "{out}");
 }
 
 #[test]
@@ -348,19 +344,6 @@ fn the_json_file_is_still_written_under_apply() {
             .contains("\"fresh\"")
     );
     std::fs::remove_file(&file).expect("clean up");
-}
-
-#[test]
-fn civil_date_converts_epoch_seconds() {
-    for (seconds, date) in [
-        (3661, "1970-01-01"),
-        (951_872_461, "2000-03-01"),
-        (1_709_168_461, "2024-02-29"),
-        (1_796_346_061, "2026-12-04"),
-        (4_102_362_061, "2099-12-31"),
-    ] {
-        assert_eq!(civil_date(seconds), date);
-    }
 }
 
 #[test]

@@ -108,7 +108,7 @@ stored login.
 `--apply` turns the Dependabot column into a plan: for each drifting repository it
 prints the file it would write, either a new `.github/dependabot.yml` or entries
 appended to the existing file, with one weekly entry and a 7 day cooldown for each
-ecosystem that has none. It is a dry run: nothing is written.
+manifest directory of an ecosystem that has none. It is a dry run: nothing is written.
 
 ```sh
 cargo run --release -- ryanduguid --apply                    # print the plan
@@ -116,12 +116,12 @@ cargo run --release -- ryanduguid --apply --open-prs         # open the draft pu
 cargo run --release -- ryanduguid --apply --open-prs --repo ryanduguid.github.io
 ```
 
-`--open-prs` creates the branch `ryan/drift-apply-dependabot-<date>` from the default
+`--open-prs` creates the branch `ryan/drift-apply-dependabot` from the default
 branch, commits the file to it and opens one draft pull request into the default branch,
 for each repository in the plan. It never pushes to a default branch, never opens a
 pull request for a repository that is not in the report (`--repo` names must be in it)
 and refuses to run unless the signed-in account is the owner. A repository whose branch
-already has an open pull request from an earlier run, on any date, is skipped, so a
+already has an open pull request from an earlier run, whatever the branch's date, is skipped, so a
 second run opens nothing twice; a branch left with no pull request (a write that stopped
 part way) is reported as 'stranded branch, no PR' and the run exits 3. A Dependabot file
 that is not plain block style with one document, one line ending and its `updates:` list
