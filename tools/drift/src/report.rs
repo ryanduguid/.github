@@ -1,6 +1,7 @@
 //! The report as a Markdown table and as JSON, and the command line.
 
 use crate::api::Api;
+use crate::apply::{self, Writer};
 use crate::{Report, Status, build};
 pub use clap::Parser;
 use serde_json::{Value, json};
@@ -112,7 +113,7 @@ pub fn to_json(report: &Report) -> Value {
 }
 
 /// Report which of an owner's repositories drift from its .github standard.
-/// GET requests only: it never writes to a repository.
+/// It reads with GET requests; only `--apply --open-prs` writes, a branch, one file and a draft pull request.
 #[derive(Parser)]
 #[command(version)]
 pub struct Args {
@@ -124,13 +125,25 @@ pub struct Args {
     /// Exit 1 when any repository drifts.
     #[arg(long)]
     fail_on_drift: bool,
+    /// Print the plan to add the missing Dependabot entries to each drifting repository,
+    /// and the label drift, which it never changes. A dry run: nothing is written.
+    #[arg(long, conflicts_with = "fail_on_drift")]
+    apply: bool,
+    /// With `--apply`, push a branch and open one draft pull request per repository.
+    #[arg(long, requires = "apply")]
+    open_prs: bool,
+    /// With `--apply`, limit it to this repository, which must be in the report; repeatable.
+    #[arg(long = "repo", requires = "apply", value_name = "NAME")]
+    repos: Vec<String>,
 }
 
 /// Runs the parsed command line: 0 for a report, 1 for drift under `--fail-on-drift`, 2 for a
-/// usage error and 3 when no report could be made.
+/// usage error and 3 when no report could be made. Under `--apply` it prints the plan
+/// instead of the table, as [`apply::run`] describes.
 pub fn run(
     parsed: Result<Args, clap::Error>,
     api: &dyn Api,
+    writer: &dyn Writer,
     out: &mut dyn Write,
     err: &mut dyn Write,
 ) -> u8 {
@@ -154,6 +167,13 @@ pub fn run(
         Ok(report)
     });
     match written {
+        Ok(report) if args.apply => {
+            let options = apply::Options {
+                open_prs: args.open_prs,
+                only: &args.repos,
+            };
+            apply::run(api, writer, &report, &options, out, err)
+        }
         Ok(report) => {
             let _ = write!(out, "{}", markdown(&report));
             let drift = report.repositories.iter().any(crate::RepoReport::drifts);

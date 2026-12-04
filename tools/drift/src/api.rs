@@ -1,8 +1,10 @@
-//! Read-only access to the GitHub REST API through the `gh` CLI.
+//! Access to the GitHub REST API through the `gh` CLI: GET through [`Api`], and the few
+//! writes `--apply` makes through [`crate::apply::Writer`].
 
 use serde_json::Value;
+use std::io::Write;
 use std::path::PathBuf;
-use std::process::Command;
+use std::process::{Command, Stdio};
 
 /// One HTTP response: its status, the `rel="next"` page if there is one, and the body.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -34,14 +36,52 @@ impl Api for GhCli {
         if raw {
             command.args(["--header", "Accept: application/vnd.github.raw"]);
         }
+        self.finish(command.arg(path), "GET", path, None)
+    }
+}
+
+impl GhCli {
+    /// Sends `body` as JSON with `method`. Only [`crate::apply`] calls it.
+    pub(crate) fn send(&self, method: &str, path: &str, body: &Value) -> Result<Response, String> {
+        let mut command = Command::new(&self.program);
+        command.args(["api", "--method", method, "--include", "--input", "-"]);
+        let response = self.finish(command.arg(path), method, path, Some(body.to_string()))?;
+        let reason = serde_json::from_str::<Value>(&response.body)
+            .ok()
+            .and_then(|sent| sent["message"].as_str().map(crate::apply::printable));
+        success_for(response, method, path).map_err(|error| match reason {
+            Some(reason) => format!("{error}: {reason}"),
+            None => error,
+        })
+    }
+
+    fn finish(
+        &self,
+        command: &mut Command,
+        method: &str,
+        path: &str,
+        input: Option<String>,
+    ) -> Result<Response, String> {
         let output = command
-            .arg(path)
-            .output()
+            .stdin(if input.is_some() {
+                Stdio::piped()
+            } else {
+                Stdio::null()
+            })
+            .stdout(Stdio::piped())
+            .stderr(Stdio::piped())
+            .spawn()
+            .and_then(|mut child| {
+                if let (Some(mut stdin), Some(input)) = (child.stdin.take(), input) {
+                    let _ = stdin.write_all(input.as_bytes());
+                }
+                child.wait_with_output()
+            })
             .map_err(|error| format!("cannot run {}: {error}", self.program.display()))?;
         let stderr = String::from_utf8_lossy(&output.stderr);
         let stdout = String::from_utf8(output.stdout)
-            .map_err(|_| format!("GET {path}: response is not valid UTF-8"))?;
-        parse_included(&stdout).ok_or_else(|| format!("GET {path}: {}", stderr.trim()))
+            .map_err(|_| format!("{method} {path}: response is not valid UTF-8"))?;
+        parse_included(&stdout).ok_or_else(|| format!("{method} {path}: {}", stderr.trim()))
     }
 }
 
@@ -89,10 +129,18 @@ fn next_page(link: &str) -> Option<String> {
 ///
 /// Fails on a status outside 200 to 299.
 pub fn success(response: Response, path: &str) -> Result<Response, String> {
+    success_for(response, "GET", path)
+}
+
+pub(crate) fn success_for(
+    response: Response,
+    method: &str,
+    path: &str,
+) -> Result<Response, String> {
     if (200..300).contains(&response.status) {
         Ok(response)
     } else {
-        Err(format!("GET {path}: HTTP {}", response.status))
+        Err(format!("{method} {path}: HTTP {}", response.status))
     }
 }
 

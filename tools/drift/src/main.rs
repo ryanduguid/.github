@@ -9,6 +9,7 @@ fn main() -> ExitCode {
     let code = drift_report::report::run(
         Args::try_parse(),
         &gh,
+        &gh,
         &mut std::io::stdout(),
         &mut std::io::stderr(),
     );

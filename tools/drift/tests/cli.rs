@@ -40,3 +40,13 @@ fn a_missing_gh_means_no_report() {
     assert_eq!((code, out.as_str()), (Some(3), ""));
     assert!(err.starts_with("drift-report: cannot run gh"), "{err}");
 }
+
+#[test]
+fn apply_needs_a_report_and_the_write_flag_needs_apply() {
+    let (code, out, err) = drift_report(&["owner", "--apply", "--open-prs"]);
+    assert_eq!((code, out.as_str()), (Some(3), ""));
+    assert!(err.starts_with("drift-report: cannot run gh"), "{err}");
+    let (code, _, err) = drift_report(&["owner", "--open-prs"]);
+    assert_eq!(code, Some(2));
+    assert!(err.contains("--apply"), "{err}");
+}
