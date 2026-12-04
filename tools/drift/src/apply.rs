@@ -402,6 +402,32 @@ Labels are repository settings read through the API, not a file a workflow syncs
     }
 }
 
+/// The repositories whose Dependabot status is drift, and whether any other could not
+/// be read, each named on `err`.
+fn split_unreadable<'a>(
+    chosen: &[&'a RepoReport],
+    err: &mut dyn Write,
+) -> (Vec<&'a RepoReport>, bool) {
+    let mut drifting = Vec::new();
+    let mut unread = false;
+    for repo in chosen {
+        match &repo.items[1] {
+            Status::Drift(_) => drifting.push(*repo),
+            Status::Unreadable(detail) => {
+                unread = true;
+                let _ = writeln!(
+                    err,
+                    "drift-report: {}: Dependabot not read: {}",
+                    repo.name,
+                    printable(detail)
+                );
+            }
+            _ => {}
+        }
+    }
+    (drifting, unread)
+}
+
 /// Prints the plan for `report` and, with `open_prs`, carries it out. Returns the exit
 /// code: 0 done, 2 for a usage error or a login that is not the owner, 3 when a
 /// repository could not be planned or opened.
@@ -424,23 +450,7 @@ pub fn run(
         .iter()
         .filter(|repo| options.only.is_empty() || options.only.contains(&repo.name))
         .collect();
-    let mut failed = false;
-    let mut drifting = Vec::new();
-    for repo in &chosen {
-        match &repo.items[1] {
-            Status::Drift(_) => drifting.push(repo),
-            Status::Unreadable(detail) => {
-                failed = true;
-                let _ = writeln!(
-                    err,
-                    "drift-report: {}: Dependabot not read: {}",
-                    repo.name,
-                    printable(detail)
-                );
-            }
-            _ => {}
-        }
-    }
+    let (drifting, mut failed) = split_unreadable(&chosen, err);
     if drifting.is_empty() {
         let _ = writeln!(out, "No repository needs a Dependabot change.");
     }
