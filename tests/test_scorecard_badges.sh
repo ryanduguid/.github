@@ -74,7 +74,7 @@ check "one repository unscored: warns, still publishes" 0 \
 export NOSCORE="" UNREACHABLE="ryanduguid/Ozzit"
 check "one request fails: errors, still publishes" 1 \
 	'::error::Could not fetch the badge for ryanduguid/Ozzit' 1
-export NOSCORE="DiogenesLamp GhostSoap Alcuin ApollinaireASCII GrievousGreps Laconic PascalsLetter PlutarchPages Puritanical Graft .github DrDebits OzFPA Ozzit PaulGoodman accounting-review-pipeline aasb-corpus au-accounting-hotkeys australian-accounting australian-accounting-skills github-agent-skills homebrew-tap release-policy ryanduguid.github.io"
+export NOSCORE="DiogenesLamp HadesHelm Alcuin ApollinaireASCII GrievousGreps Laconic PascalsLetter PlutarchPages Puritanical Graft .github DrDebits OzFPA Ozzit PaulGoodman accounting-review-pipeline aasb-corpus au-accounting-hotkeys australian-accounting australian-accounting-skills github-agent-skills homebrew-tap release-policy ryanduguid.github.io"
 export UNREACHABLE=""
 check "no repository scored: fails" 1 '::error::No repository has a Scorecard score' 1
 
