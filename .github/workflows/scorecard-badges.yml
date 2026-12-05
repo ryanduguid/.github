@@ -64,7 +64,7 @@ jobs:
             fi
           done <<'REPOS'
           yungSNAT/DiogenesLamp Scorecard
-          yungSNAT/GhostSoap Scorecard
+          yungSNAT/HadesHelm Scorecard
           yungSNAT/Alcuin Scorecard
           yungSNAT/ApollinaireASCII Scorecard
           yungSNAT/GrievousGreps Scorecard
