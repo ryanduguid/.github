@@ -74,8 +74,9 @@ The OpenSSF Scorecard badges in the account's READMEs are SVGs on this
 repository's `badges` branch. GitHub's image proxy times out on Shields.io, so
 `.github/workflows/scorecard-badges.yml` fetches each listed repository's badge
 from Shields.io once a day and commits any change to that branch as a single
-replacement commit. A repository with no score keeps its last badge and fails
-the run. To give a new repository a badge, add it to the list in that workflow.
+replacement commit. A repository with no score keeps its last badge and is reported as a
+warning; the run fails only if Shields.io cannot be reached for a repository or
+no repository has a score. To give a new repository a badge, add it to the list in that workflow.
 
 ## Drift report
 
