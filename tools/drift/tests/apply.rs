@@ -5,7 +5,6 @@ use common::{
     go,
 };
 use drift_report::api::{Api, Response};
-use drift_report::report::{Args, Parser, run};
 use serde_json::json;
 
 #[test]
@@ -168,20 +167,9 @@ fn login(name: &str) -> Result<Response, String> {
 fn writes_go_only_to_the_signed_in_accounts_repositories() {
     for answer in [login("someone-else"), Err("offline".to_owned())] {
         let api = later(api_with(&estate()), "user", answer);
-        let (mut out, mut err) = (Vec::new(), Vec::new());
-        let code = run(
-            Args::try_parse_from(["drift-report", OWNER, "--apply", "--open-prs"]),
-            &api,
-            &NoWrites,
-            &mut out,
-            &mut err,
-        );
-        assert_eq!((code, out.as_slice()), (2, b"".as_slice()));
-        assert!(
-            String::from_utf8(err)
-                .expect("utf-8")
-                .contains("signed-in account")
-        );
+        let (code, out, err) = go(&api, &NoWrites, &["--apply", "--open-prs"]);
+        assert_eq!((code, out.as_str()), (2, ""));
+        assert!(err.contains("signed-in account"), "{err}");
     }
 }
 
@@ -189,20 +177,9 @@ fn writes_go_only_to_the_signed_in_accounts_repositories() {
 fn a_file_that_vanishes_after_the_report_fails_that_repository() {
     let path = "repos/fixture-owner/short/contents/.github/dependabot.yaml?ref=main";
     let api = later(api_with(&estate()), path, Err("gone".to_owned()));
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(
-        Args::try_parse_from(["drift-report", OWNER, "--apply"]),
-        &api,
-        &NoWrites,
-        &mut out,
-        &mut err,
-    );
+    let (code, _, err) = go(&api, &NoWrites, &["--apply"]);
     assert_eq!(code, 3);
-    assert!(
-        String::from_utf8(err)
-            .expect("utf-8")
-            .contains("short: gone")
-    );
+    assert!(err.contains("short: gone"), "{err}");
 }
 
 #[test]
