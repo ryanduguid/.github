@@ -435,9 +435,14 @@ pub(crate) fn needed(files: &Tree) -> BTreeSet<(&'static str, String)> {
         .collect()
 }
 
+pub(crate) const DEPENDABOT_PATHS: [&str; 2] =
+    [".github/dependabot.yml", ".github/dependabot.yaml"];
+
 fn dependabot_status(files: &Tree, read: impl Fn(&str) -> Result<String, String>) -> Status {
-    let config = [".github/dependabot.yml", ".github/dependabot.yaml"];
-    let Some(path) = config.into_iter().find(|path| files.contains_key(*path)) else {
+    let Some(path) = DEPENDABOT_PATHS
+        .into_iter()
+        .find(|path| files.contains_key(*path))
+    else {
         return Status::Drift("missing".to_owned());
     };
     let configured = match read(path) {

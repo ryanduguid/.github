@@ -1,7 +1,7 @@
 mod common;
 
-use common::{FakeApi, NoWrites, OWNER};
-use drift_report::report::{Args, Parser, markdown, run, to_json};
+use common::{FakeApi, NoWrites, OWNER, run_args};
+use drift_report::report::{markdown, to_json};
 use drift_report::{Label, Standard, Status, build, load_standard};
 use serde_json::{Value, json};
 
@@ -189,19 +189,7 @@ fn a_broken_reference_is_an_error() {
 }
 
 fn run_with(api: &FakeApi, args: &[&str]) -> (u8, String, String) {
-    let (mut out, mut err) = (Vec::new(), Vec::new());
-    let code = run(
-        Args::try_parse_from(std::iter::once("drift-report").chain(args.iter().copied())),
-        api,
-        &NoWrites,
-        &mut out,
-        &mut err,
-    );
-    (
-        code,
-        String::from_utf8(out).expect("utf-8"),
-        String::from_utf8(err).expect("utf-8"),
-    )
+    run_args(api, &NoWrites, args.iter().copied())
 }
 
 #[test]

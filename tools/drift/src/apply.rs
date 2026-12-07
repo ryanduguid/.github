@@ -8,8 +8,8 @@
 
 use crate::api::{Api, GhCli, get_json, get_raw, json};
 use crate::{
-    RepoReport, Report, Status, Tree, configured_ecosystems, contents, covered, needed,
-    strip_comment, text, tree,
+    DEPENDABOT_PATHS, RepoReport, Report, Status, Tree, configured_ecosystems, contents, covered,
+    needed, strip_comment, text, tree,
 };
 use serde_json::json;
 use std::collections::BTreeSet;
@@ -17,7 +17,6 @@ use std::io::Write;
 
 /// The branch this tool creates. Branches from older runs began with this and a date.
 pub const BRANCH: &str = "ryan/drift-apply-dependabot";
-const PATHS: [&str; 2] = [".github/dependabot.yml", ".github/dependabot.yaml"];
 
 /// One file change in one repository, with the branch that carries it.
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -247,7 +246,9 @@ fn plan_dependabot(api: &dyn Api, owner: &str, name: &str) -> Result<Plan, Strin
     let Some(files) = tree(api, owner, name, &base)? else {
         return Ok(Plan::Skip("empty repository".to_owned()));
     };
-    let path = PATHS.into_iter().find(|path| files.contains_key(*path));
+    let path = DEPENDABOT_PATHS
+        .into_iter()
+        .find(|path| files.contains_key(*path));
     let existing = path
         .map(|path| get_raw(api, &contents(owner, name, path, &base)))
         .transpose()?;
@@ -265,7 +266,7 @@ fn plan_dependabot(api: &dyn Api, owner: &str, name: &str) -> Result<Plan, Strin
         base,
         base_sha: text(&head["commit"]["sha"]),
         branch: BRANCH.to_owned(),
-        path: path.unwrap_or(PATHS[0]).to_owned(),
+        path: path.unwrap_or(DEPENDABOT_PATHS[0]).to_owned(),
         content,
         existing_sha: path.and_then(|path| files.get(path).map(|blob| blob.sha.clone())),
         adds,
@@ -368,15 +369,7 @@ fn refusal(api: &dyn Api, report: &Report, options: &Options) -> Option<String> 
 fn print_header(out: &mut dyn Write, owner: &str, open_prs: bool) {
     let _ = writeln!(
         out,
-        "## Drift apply plan for {owner}
-"
-    );
-    let _ = writeln!(
-        out,
-        "{}
-
-### Dependabot
-",
+        "## Drift apply plan for {owner}\n\n{}\n\n### Dependabot\n",
         if open_prs {
             "Opening one draft pull request per repository."
         } else {

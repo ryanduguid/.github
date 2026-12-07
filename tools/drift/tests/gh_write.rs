@@ -1,10 +1,20 @@
-//! `GhCli`'s writes against a stand-in `gh` script, so no request leaves the machine.
+//! `GhCli` reads and writes against a stand-in `gh` script, so no request leaves the machine.
 #![cfg(unix)]
 
-use drift_report::api::GhCli;
+use drift_report::api::{Api, GhCli, Response};
 use drift_report::apply::{Change, Writer};
 use std::os::unix::fs::PermissionsExt;
 use std::path::Path;
+
+const FAKE_GH_GET: &str = r#"#!/bin/sh
+printf '%s\n' "$@" > "$(dirname "$0")/args"
+case "$*" in
+  *missing*) echo "gh: Not Found (HTTP 404)" >&2; exit 1 ;;
+  *bad-utf8*) printf 'HTTP/2.0 200 OK\r\n\r\n- `a.png`: \377\n'; exit 0 ;;
+  *utf8-ok*) printf 'HTTP/2.0 200 OK\r\n\r\n- `café.png`: OK\n'; exit 0 ;;
+esac
+printf 'HTTP/2.0 200 OK\r\nLink: <https://api.github.com/next?page=2>; rel="next"\r\n\r\nbody'
+"#;
 
 const FAKE_GH: &str = r#"#!/bin/sh
 d="$(dirname "$0")"
@@ -34,11 +44,11 @@ fn change(repo: &str, content: &str, existing_sha: Option<&str>) -> Change {
     }
 }
 
-fn setup(name: &str) -> (GhCli, std::path::PathBuf) {
+fn setup(name: &str, script: &str) -> (GhCli, std::path::PathBuf) {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&dir).expect("temp dir");
     let program = dir.join("gh");
-    std::fs::write(&program, FAKE_GH).expect("script");
+    std::fs::write(&program, script).expect("script");
     std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
     (GhCli { program }, dir)
 }
@@ -48,8 +58,49 @@ fn read(dir: &Path, name: &str) -> String {
 }
 
 #[test]
+fn gh_is_asked_for_a_get_and_its_output_parsed() {
+    let (gh, dir) = setup("fake-gh", FAKE_GH_GET);
+    let args = || read(&dir, "args");
+
+    let want = Response {
+        status: 200,
+        next: Some("next?page=2".to_owned()),
+        body: "body".to_owned(),
+    };
+    assert_eq!(gh.get("repos/o/r/contents/f", true), Ok(want.clone()));
+    assert_eq!(
+        args(),
+        "api\n--method\nGET\n--include\n--header\nAccept: application/vnd.github.raw\nrepos/o/r/contents/f\n"
+    );
+    assert_eq!(gh.get("repos/o/r", false), Ok(want));
+    assert_eq!(args(), "api\n--method\nGET\n--include\nrepos/o/r\n");
+    assert_eq!(
+        gh.get("missing", false),
+        Err("GET missing: gh: Not Found (HTTP 404)".to_owned())
+    );
+    assert_eq!(
+        gh.get("bad-utf8", true),
+        Err("GET bad-utf8: response is not valid UTF-8".to_owned())
+    );
+    assert_eq!(
+        gh.get("utf8-ok", true).map(|r| r.body),
+        Ok("- `café.png`: OK\n".to_owned())
+    );
+
+    let absent = GhCli {
+        program: dir.join("absent"),
+    };
+    let error = absent.get("user", false).expect_err("no program");
+    assert!(
+        error.starts_with(&format!("cannot run {}", dir.join("absent").display())),
+        "{error}"
+    );
+    std::fs::remove_dir_all(&dir).expect("clean up");
+}
+
+#[test]
 fn each_write_is_one_typed_request_to_a_branch_contents_or_pull_endpoint() {
-    let (gh, dir) = setup("fake-gh-write");
+    let (gh, dir) = setup("fake-gh-write", FAKE_GH);
     gh.create_branch(&change("r", "", None)).expect("branch");
     assert_eq!(
         read(&dir, "stdin"),
@@ -83,7 +134,7 @@ fn each_write_is_one_typed_request_to_a_branch_contents_or_pull_endpoint() {
 
 #[test]
 fn the_pull_request_is_a_draft_into_the_base_and_only_three_endpoints_are_used() {
-    let (gh, dir) = setup("fake-gh-write-pull");
+    let (gh, dir) = setup("fake-gh-write-pull", FAKE_GH);
     gh.create_branch(&change("r", "", None)).expect("branch");
     gh.put_file(&change("r", "", None)).expect("file");
     let url = gh.open_draft_pr(&change("r", "", None)).expect("pull");
@@ -124,7 +175,7 @@ fn the_pull_request_is_a_draft_into_the_base_and_only_three_endpoints_are_used()
 
 #[test]
 fn a_refusal_or_a_missing_url_is_an_error() {
-    let (gh, dir) = setup("fake-gh-write-errors");
+    let (gh, dir) = setup("fake-gh-write-errors", FAKE_GH);
     assert_eq!(
         gh.create_branch(&change("broken", "", None)),
         Err("POST repos/o/broken/git/refs: gh: boom".to_owned())
@@ -156,7 +207,7 @@ fn a_refusal_or_a_missing_url_is_an_error() {
 
 #[test]
 fn the_title_and_message_keep_one_length_however_many_pairs_are_added() {
-    let (gh, dir) = setup("fake-gh-write-many");
+    let (gh, dir) = setup("fake-gh-write-many", FAKE_GH);
     let mut many = change("r", "", None);
     many.adds = (0..12)
         .map(|n| format!("cargo /crates/member-{n}"))

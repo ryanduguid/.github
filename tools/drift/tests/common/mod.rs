@@ -197,18 +197,14 @@ pub fn api_with(repos: &[Repo]) -> FakeApi {
     api
 }
 
-pub fn go(
-    api: &FakeApi,
-    writer: &dyn drift_report::apply::Writer,
-    args: &[&str],
+pub fn run_args<'a>(
+    api: &dyn Api,
+    writer: &dyn Writer,
+    args: impl IntoIterator<Item = &'a str>,
 ) -> (u8, String, String) {
     let (mut out, mut err) = (Vec::new(), Vec::new());
     let code = run(
-        Args::try_parse_from(
-            ["drift-report", OWNER]
-                .into_iter()
-                .chain(args.iter().copied()),
-        ),
+        Args::try_parse_from(std::iter::once("drift-report").chain(args)),
         api,
         writer,
         &mut out,
@@ -218,6 +214,14 @@ pub fn go(
         code,
         String::from_utf8(out).expect("utf-8"),
         String::from_utf8(err).expect("utf-8"),
+    )
+}
+
+pub fn go(api: &dyn Api, writer: &dyn Writer, args: &[&str]) -> (u8, String, String) {
+    run_args(
+        api,
+        writer,
+        std::iter::once(OWNER).chain(args.iter().copied()),
     )
 }
 
