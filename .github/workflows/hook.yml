@@ -37,7 +37,7 @@ jobs:
           mkdir -p "$RUNNER_TEMP/rp-bin"
           tar -xzf "$archive" -C "$RUNNER_TEMP/rp-bin" release-policy
           echo "$RUNNER_TEMP/rp-bin" >> "$GITHUB_PATH"
-      # The hook copies release-policy's scripts/commit-msg, and its test
+      # The hook copies release-policy's .githooks/commit-msg, and its test
       # copies tests/test_commit_msg_hook.sh; update both from one commit.
       - name: Test the commit-msg hook
         run: bash tests/test_commit_msg_hook.sh
@@ -131,5 +131,5 @@ jobs:
               exit 1
             fi
           }
-          check_copy .githooks/commit-msg scripts/commit-msg
+          check_copy .githooks/commit-msg .githooks/commit-msg
           check_copy tests/test_commit_msg_hook.sh tests/test_commit_msg_hook.sh

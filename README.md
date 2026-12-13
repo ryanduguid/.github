@@ -10,6 +10,7 @@
 <div align="center">
 
 [![forms](https://github.com/ryanduguid/.github/actions/workflows/forms.yml/badge.svg?branch=main)](https://github.com/ryanduguid/.github/actions/workflows/forms.yml)
+[![Mutation score (binary drift checks)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2F.github%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)
 [![CodeQL](https://github.com/ryanduguid/.github/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/.github/actions/workflows/codeql.yml)
 [![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=ryanduguid_.github&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ryanduguid_.github)
 [![Codacy code quality](https://app.codacy.com/project/badge/Grade/e1ac7f96416b4b379e8d02ae0c792754)](https://app.codacy.com/gh/ryanduguid/.github/dashboard)<br>
@@ -178,8 +179,7 @@ workflows under `.github/workflows/` apply to this repository only. GitHub does
 not inherit them, so each repository needs its own.
 
 `.githooks/commit-msg` and `tests/test_commit_msg_hook.sh` are unchanged copies
-of `scripts/commit-msg` and `tests/test_commit_msg_hook.sh` in
-[release-policy](https://github.com/ryanduguid/release-policy). The `hook`
+of the files at the same paths in [release-policy](https://github.com/ryanduguid/release-policy). The `hook`
 workflow runs the test on every pull request and push to `main`, and its
 `parity` job fails when either file differs from release-policy's `main`.
 
