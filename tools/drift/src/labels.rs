@@ -32,6 +32,7 @@ fn is_hex_color(value: &str) -> bool {
 }
 
 fn parse_label_override(repo: &str, name: &str, value: &Value) -> Result<LabelOverride, String> {
+    let (repo, name) = (printable(repo), printable(name));
     let fields = value
         .as_object()
         .ok_or_else(|| format!("{repo}.{name}: expected a JSON object"))?;
@@ -56,7 +57,10 @@ fn parse_label_override(repo: &str, name: &str, value: &Value) -> Result<LabelOv
                 parsed.description = Some(raw.to_owned());
             }
             other => {
-                return Err(format!("{repo}.{name}: unknown override field `{other}`"));
+                return Err(format!(
+                    "{repo}.{name}: unknown override field `{}`",
+                    printable(other)
+                ));
             }
         }
     }
@@ -80,9 +84,12 @@ pub fn parse_overrides(text: &str) -> Result<LabelOverrides, String> {
         .ok_or_else(|| "expected a top-level JSON object keyed by repository name".to_owned())?;
     let mut overrides = LabelOverrides::new();
     for (repo, labels_value) in repos {
-        let labels = labels_value
-            .as_object()
-            .ok_or_else(|| format!("{repo}: expected a JSON object keyed by label name"))?;
+        let labels = labels_value.as_object().ok_or_else(|| {
+            format!(
+                "{}: expected a JSON object keyed by label name",
+                printable(repo)
+            )
+        })?;
         let mut repo_overrides = BTreeMap::new();
         for (name, value) in labels {
             repo_overrides.insert(name.clone(), parse_label_override(repo, name, value)?);
@@ -103,7 +110,8 @@ pub fn validate_overrides(standard: &[Label], overrides: &LabelOverrides) -> Res
         for name in labels.keys() {
             if !known.contains(name.as_str()) {
                 return Err(format!(
-                    "{repo}: override names unknown label `{}` (not in standard)",
+                    "{}: override names unknown label `{}` (not in standard)",
+                    printable(repo),
                     printable(name)
                 ));
             }
@@ -150,7 +158,7 @@ pub fn diff_labels(
 }
 
 fn write_diff(out: &mut dyn Write, repo: &str, diffs: &[LabelDiff]) {
-    let _ = writeln!(out, "### {repo}\n");
+    let _ = writeln!(out, "### {}\n", printable(repo));
     for diff in diffs {
         match diff {
             LabelDiff::Add(want) => {
@@ -259,7 +267,7 @@ pub fn run(
             write_diff(out, &repo.name, &diffs);
         }
     }
-    if !any_diff {
+    if !any_diff && !failed {
         let _ = writeln!(out, "No repository needs a label change.");
     }
     u8::from(failed) * 3

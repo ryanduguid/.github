@@ -298,3 +298,110 @@ fn diff_labels_sorts_deterministically_by_label_name() {
         ]
     );
 }
+
+#[test]
+fn unreadable_only_repository_does_not_claim_no_label_changes() {
+    let mut api = api_with(&estate());
+    api.set(
+        &format!("repos/{OWNER}/short/labels?per_page=100"),
+        500,
+        &json!({}),
+    );
+    let (code, out, err) = go(&api, &NoWrites, &["--apply", "--labels", "--repo", "short"]);
+    assert_eq!(code, 3);
+    assert!(err.contains("short: labels not read:"), "{err}");
+    assert!(
+        !out.contains("No repository needs a label change."),
+        "{out}"
+    );
+}
+
+#[test]
+fn overrides_drive_add_and_update_diffs_without_affecting_other_repositories() {
+    let mut api = api_with(&estate());
+    api.set(
+        &format!("repos/{OWNER}/short/labels?per_page=100"),
+        200,
+        &json!([
+            { "name": "enhancement", "color": "66023c", "description": "New feature or request" },
+            { "name": "question", "color": "e5e4e2", "description": "Further information is requested" },
+        ]),
+    );
+    let file = write_temp(
+        "label-overrides-isolated.json",
+        r#"{
+            "short": {
+                "bug": { "color": "123456", "description": "Short bug" },
+                "question": { "description": "Short question" }
+            }
+        }"#,
+    );
+    let (code, out, err) = go(
+        &api,
+        &NoWrites,
+        &[
+            "--apply",
+            "--labels",
+            "--label-overrides",
+            file.to_str().expect("utf-8"),
+        ],
+    );
+    assert_eq!((code, err.as_str()), (0, ""));
+    let (fresh_part, short_part) = out.split_once("### short\n").expect("short section");
+    assert!(
+        fresh_part.contains("- `+ bug` (color: `990024`, description: `Something isn't working`)"),
+        "{fresh_part}"
+    );
+    assert!(
+        short_part.contains("- `+ bug` (color: `123456`, description: `Short bug`)"),
+        "{short_part}"
+    );
+    assert!(
+        short_part.contains(
+            "- `~ question`\n  - description: `Further information is requested` -> `Short question`\n"
+        ),
+        "{short_part}"
+    );
+    std::fs::remove_file(&file).expect("clean up");
+}
+
+#[test]
+fn override_errors_sanitise_control_characters_in_keys() {
+    let cases = [
+        (
+            r#"{"bad\u001brepo": []}"#,
+            "bad?repo: expected a JSON object",
+        ),
+        (
+            r#"{"bad\u001brepo": {"lbl\u001b": {"fld\u001b": "x"}}}"#,
+            "bad?repo.lbl?: unknown override field `fld?`",
+        ),
+    ];
+    for (body, expected) in cases {
+        let err = parse_overrides(body).expect_err(body);
+        assert!(err.contains(expected), "{err}");
+        assert!(!err.contains('\u{1b}'), "{err:?}");
+    }
+    let api = api_with(&estate());
+    let file = write_temp(
+        "label-overrides-ctrl.json",
+        r#"{"bad\u001brepo": {"bad\u001blbl": {"description": "x"}}}"#,
+    );
+    let (code, _, err) = go(
+        &api,
+        &NoWrites,
+        &[
+            "--apply",
+            "--labels",
+            "--label-overrides",
+            file.to_str().expect("utf-8"),
+        ],
+    );
+    assert_eq!(code, 2);
+    assert!(
+        err.contains("bad?repo: override names unknown label `bad?lbl`"),
+        "{err}"
+    );
+    assert!(!err.contains('\u{1b}'), "{err:?}");
+    std::fs::remove_file(&file).expect("clean up");
+}
