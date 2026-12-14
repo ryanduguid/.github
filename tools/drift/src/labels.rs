@@ -217,6 +217,35 @@ fn load_overrides(
     Ok(parsed)
 }
 
+fn preview_repo(
+    api: &dyn Api,
+    owner: &str,
+    repo: &str,
+    standard: &[Label],
+    overrides: Option<&BTreeMap<String, LabelOverride>>,
+    out: &mut dyn Write,
+    err: &mut dyn Write,
+) -> Result<bool, ()> {
+    let path = format!("repos/{owner}/{repo}/labels?per_page=100");
+    let found: Vec<Label> = match get_all(api, &path) {
+        Ok(raw) => raw.iter().map(label).collect(),
+        Err(error) => {
+            let _ = writeln!(
+                err,
+                "drift-report: {repo}: labels not read: {}",
+                printable(&error)
+            );
+            return Err(());
+        }
+    };
+    let diffs = diff_labels(standard, &found, overrides);
+    if diffs.is_empty() {
+        return Ok(false);
+    }
+    write_diff(out, repo, &diffs);
+    Ok(true)
+}
+
 /// Prints the deterministic label diff preview for `report`. Never writes to GitHub.
 /// Returns 0 when done, 2 on invalid input or overrides, 3 when an overrides file or
 /// repository's labels could not be read.
@@ -247,24 +276,17 @@ pub fn run(
         .iter()
         .filter(|r| only.is_empty() || only.contains(&r.name))
     {
-        let path = format!("repos/{owner}/{}/labels?per_page=100", repo.name);
-        let found: Vec<Label> = match get_all(api, &path) {
-            Ok(raw) => raw.iter().map(label).collect(),
-            Err(error) => {
-                failed = true;
-                let _ = writeln!(
-                    err,
-                    "drift-report: {}: labels not read: {}",
-                    repo.name,
-                    printable(&error)
-                );
-                continue;
-            }
-        };
-        let diffs = diff_labels(&report.standard.labels, &found, overrides.get(&repo.name));
-        if !diffs.is_empty() {
-            any_diff = true;
-            write_diff(out, &repo.name, &diffs);
+        match preview_repo(
+            api,
+            owner,
+            &repo.name,
+            &report.standard.labels,
+            overrides.get(&repo.name),
+            out,
+            err,
+        ) {
+            Ok(changed) => any_diff |= changed,
+            Err(()) => failed = true,
         }
     }
     if !any_diff && !failed {
