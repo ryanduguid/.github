@@ -344,25 +344,26 @@ fn signed_in_as(api: &dyn Api, owner: &str) -> bool {
     get_json(api, "user").is_ok_and(|user| text(&user["login"]).eq_ignore_ascii_case(owner))
 }
 
-/// Why the run must not start, if it must not: a repository outside the report, or a
-/// write run for an account other than the signed-in one.
-fn refusal(api: &dyn Api, report: &Report, options: &Options) -> Option<String> {
+/// Names the first repository in `only` that is not in `report`, if any.
+pub(crate) fn unknown_repo(report: &Report, only: &[String]) -> Option<String> {
     let owner = &report.owner;
     let names: BTreeSet<&str> = report
         .repositories
         .iter()
         .map(|r| r.name.as_str())
         .collect();
-    if let Some(unknown) = options
-        .only
-        .iter()
+    only.iter()
         .find(|name| !names.contains(name.as_str()))
-    {
-        return Some(format!(
-            "{unknown} is not one of {owner}'s repositories in the report"
-        ));
+        .map(|unknown| format!("{unknown} is not one of {owner}'s repositories in the report"))
+}
+
+/// Why the run must not start, if it must not: a repository outside the report, or a
+/// write run for an account other than the signed-in one.
+fn refusal(api: &dyn Api, report: &Report, options: &Options) -> Option<String> {
+    if let Some(reason) = unknown_repo(report, options.only) {
+        return Some(reason);
     }
-    (options.open_prs && !signed_in_as(api, owner))
+    (options.open_prs && !signed_in_as(api, &report.owner))
         .then(|| "--open-prs writes only to the signed-in account's own repositories".to_owned())
 }
 

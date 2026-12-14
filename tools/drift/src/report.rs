@@ -2,6 +2,7 @@
 
 use crate::api::Api;
 use crate::apply::{self, Writer};
+use crate::labels;
 use crate::{Report, Status, build};
 pub use clap::Parser;
 use serde_json::{Value, json};
@@ -132,6 +133,12 @@ pub struct Args {
     /// With `--apply`, push a branch and open one draft pull request per repository.
     #[arg(long, requires = "apply")]
     open_prs: bool,
+    /// With `--apply`, preview the label diff for each repository without changing settings.
+    #[arg(long, requires = "apply", conflicts_with = "open_prs")]
+    labels: bool,
+    /// With `--apply --labels`, read per-repository label overrides from this JSON file.
+    #[arg(long, requires = "labels", value_name = "FILE")]
+    label_overrides: Option<PathBuf>,
     /// With `--apply`, limit it to this repository, which must be in the report; repeatable.
     #[arg(long = "repo", requires = "apply", value_name = "NAME")]
     repos: Vec<String>,
@@ -167,6 +174,14 @@ pub fn run(
         Ok(report)
     });
     match written {
+        Ok(report) if args.apply && args.labels => labels::run(
+            api,
+            &report,
+            &args.repos,
+            args.label_overrides.as_deref(),
+            out,
+            err,
+        ),
         Ok(report) if args.apply => {
             let options = apply::Options {
                 open_prs: args.open_prs,
