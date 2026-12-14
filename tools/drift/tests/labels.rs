@@ -216,6 +216,11 @@ fn missing_or_rejected_overrides_files_return_exit_codes() {
             r#"{"short": {"triage": {"description": "Local"}}}"#,
             "unknown label `triage`",
         ),
+        (
+            "label-overrides-unknown-repo.json",
+            r#"{"shrot": {"bug": {"description": "Local"}}}"#,
+            "shrot: override names unknown repository",
+        ),
     ] {
         let file = write_temp(name, body);
         let (code, _, err) = go(
@@ -383,25 +388,32 @@ fn override_errors_sanitise_control_characters_in_keys() {
         assert!(!err.contains('\u{1b}'), "{err:?}");
     }
     let api = api_with(&estate());
-    let file = write_temp(
-        "label-overrides-ctrl.json",
-        r#"{"bad\u001brepo": {"bad\u001blbl": {"description": "x"}}}"#,
-    );
-    let (code, _, err) = go(
-        &api,
-        &NoWrites,
-        &[
-            "--apply",
-            "--labels",
-            "--label-overrides",
-            file.to_str().expect("utf-8"),
-        ],
-    );
-    assert_eq!(code, 2);
-    assert!(
-        err.contains("bad?repo: override names unknown label `bad?lbl`"),
-        "{err}"
-    );
-    assert!(!err.contains('\u{1b}'), "{err:?}");
-    std::fs::remove_file(&file).expect("clean up");
+    for (name, body, expected) in [
+        (
+            "label-overrides-ctrl-repo.json",
+            r#"{"bad\u001brepo": {"bug": {"description": "x"}}}"#,
+            "bad?repo: override names unknown repository",
+        ),
+        (
+            "label-overrides-ctrl-lbl.json",
+            r#"{"short": {"bad\u001blbl": {"description": "x"}}}"#,
+            "short: override names unknown label `bad?lbl`",
+        ),
+    ] {
+        let file = write_temp(name, body);
+        let (code, _, err) = go(
+            &api,
+            &NoWrites,
+            &[
+                "--apply",
+                "--labels",
+                "--label-overrides",
+                file.to_str().expect("utf-8"),
+            ],
+        );
+        assert_eq!(code, 2, "{name}");
+        assert!(err.contains(expected), "{name}: {err}");
+        assert!(!err.contains('\u{1b}'), "{name}: {err:?}");
+        std::fs::remove_file(&file).expect("clean up");
+    }
 }

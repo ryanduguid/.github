@@ -99,16 +99,34 @@ pub fn parse_overrides(text: &str) -> Result<LabelOverrides, String> {
     Ok(overrides)
 }
 
-/// Ensures every overridden label name exists in the standard.
+/// Ensures every overridden repository is in `report` and every overridden label name
+/// exists in its standard.
 ///
 /// # Errors
 ///
-/// Fails when an override names a label not present in `standard`.
-pub fn validate_overrides(standard: &[Label], overrides: &LabelOverrides) -> Result<(), String> {
-    let known: BTreeSet<&str> = standard.iter().map(|item| item.name.as_str()).collect();
+/// Fails when an override names a repository not in `report` or a label not in its standard.
+pub fn validate_overrides(report: &Report, overrides: &LabelOverrides) -> Result<(), String> {
+    let known_repos: BTreeSet<&str> = report
+        .repositories
+        .iter()
+        .map(|repo| repo.name.as_str())
+        .collect();
+    let known_labels: BTreeSet<&str> = report
+        .standard
+        .labels
+        .iter()
+        .map(|item| item.name.as_str())
+        .collect();
     for (repo, labels) in overrides {
+        if !known_repos.contains(repo.as_str()) {
+            return Err(format!(
+                "{}: override names unknown repository (not in {}'s report)",
+                printable(repo),
+                printable(&report.owner)
+            ));
+        }
         for name in labels.keys() {
-            if !known.contains(name.as_str()) {
+            if !known_labels.contains(name.as_str()) {
                 return Err(format!(
                     "{}: override names unknown label `{}` (not in standard)",
                     printable(repo),
@@ -195,7 +213,7 @@ fn write_diff(out: &mut dyn Write, repo: &str, diffs: &[LabelDiff]) {
 }
 
 fn load_overrides(
-    standard: &[Label],
+    report: &Report,
     path: Option<&Path>,
     err: &mut dyn Write,
 ) -> Result<LabelOverrides, u8> {
@@ -210,7 +228,7 @@ fn load_overrides(
         let _ = writeln!(err, "drift-report: {}: {error}", path.display());
         2
     })?;
-    validate_overrides(standard, &parsed).map_err(|error| {
+    validate_overrides(report, &parsed).map_err(|error| {
         let _ = writeln!(err, "drift-report: {error}");
         2
     })?;
@@ -261,7 +279,7 @@ pub fn run(
         let _ = writeln!(err, "drift-report: {reason}");
         return 2;
     }
-    let overrides = match load_overrides(&report.standard.labels, overrides_path, err) {
+    let overrides = match load_overrides(report, overrides_path, err) {
         Ok(overrides) => overrides,
         Err(code) => return code,
     };
