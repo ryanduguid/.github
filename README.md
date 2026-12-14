@@ -148,7 +148,7 @@ cargo run --release -- ryanduguid --apply --labels --label-overrides overrides.j
 
 `--label-overrides <FILE>` loads per-repository overrides from a JSON file keyed by
 repository name and then standard label name, where each entry sets `color` (6 hex digits
-without `#`), `description`, or both. An override replaces only those fields when computing
+without `#`), `description` or both. An override replaces only those fields when computing
 that repository's label diff.
 
 The `Drift report` workflow runs it every Monday and on demand, writing the

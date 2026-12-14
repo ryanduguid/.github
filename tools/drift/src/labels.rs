@@ -233,13 +233,12 @@ pub fn run(
         out,
         "## Label diff preview for {owner}\n\nDry run: nothing is written. Labels are repository settings, so `--apply --labels` previews changes only and never writes to GitHub.\n"
     );
-    let chosen: Vec<_> = report
+    let (mut any_diff, mut failed) = (false, false);
+    for repo in report
         .repositories
         .iter()
-        .filter(|repo| only.is_empty() || only.contains(&repo.name))
-        .collect();
-    let (mut any_diff, mut failed) = (false, false);
-    for repo in chosen {
+        .filter(|r| only.is_empty() || only.contains(&r.name))
+    {
         let path = format!("repos/{owner}/{}/labels?per_page=100", repo.name);
         let found: Vec<Label> = match get_all(api, &path) {
             Ok(raw) => raw.iter().map(label).collect(),
