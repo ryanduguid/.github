@@ -8,6 +8,7 @@
 pub mod api;
 pub mod apply;
 pub mod binaries;
+pub mod labels;
 pub mod report;
 
 use api::{Api, get_all, get_json, get_raw, json, success};
@@ -186,7 +187,7 @@ pub fn load_standard(api: &dyn Api, owner: &str) -> Result<Standard, String> {
     })
 }
 
-fn label(value: &Value) -> Label {
+pub(crate) fn label(value: &Value) -> Label {
     Label {
         name: text(&value["name"]),
         color: text(&value["color"]).to_ascii_lowercase(),

@@ -132,8 +132,24 @@ is left for a person. The new entries keep the file's own line ending.
 
 The tool makes 3 writes (a branch, a file on it and a pull request) and no others: it
 writes to no settings, ruleset, secret or label endpoint. Labels are repository settings
-that the standard keeps as repository labels, not as a file a workflow syncs, so the
-plan lists their drift for a person to set and `--apply` never changes them.
+that the standard keeps as repository labels, not as a file a workflow syncs, so `--apply`
+never changes them.
+
+### Previewing label diffs
+
+`--apply --labels` prints a deterministic dry-run diff of the labels each repository is
+missing or defines differently, sorted by repository and label name. It never writes to
+GitHub and cannot be combined with `--open-prs`.
+
+```sh
+cargo run --release -- ryanduguid --apply --labels
+cargo run --release -- ryanduguid --apply --labels --label-overrides overrides.json --repo .github
+```
+
+`--label-overrides <FILE>` loads per-repository overrides from a JSON file keyed by
+repository name and then standard label name, where each entry sets `color` (6 hex digits
+without `#`), `description`, or both. An override replaces only those fields when computing
+that repository's label diff.
 
 The `Drift report` workflow runs it every Monday and on demand, writing the
 table to the job summary and the JSON to an artefact. Its job token reads public

@@ -3,8 +3,9 @@
 
 use drift_report::api::{Api, GhCli, Response};
 use drift_report::apply::{Change, Writer};
-use std::os::unix::fs::PermissionsExt;
+use std::io::Write;
 use std::path::Path;
+use std::process::{Command, Stdio};
 
 const FAKE_GH_GET: &str = r#"#!/bin/sh
 printf '%s\n' "$@" > "$(dirname "$0")/args"
@@ -48,8 +49,27 @@ fn setup(name: &str, script: &str) -> (GhCli, std::path::PathBuf) {
     let dir = Path::new(env!("CARGO_TARGET_TMPDIR")).join(name);
     std::fs::create_dir_all(&dir).expect("temp dir");
     let program = dir.join("gh");
-    std::fs::write(&program, script).expect("script");
-    std::fs::set_permissions(&program, std::fs::Permissions::from_mode(0o755)).expect("chmod");
+    let tmp = dir.join("gh.tmp");
+    // Write and chmod the script in a short-lived child so this process never holds a
+    // writable fd to the executable inode across a sibling test's fork/exec (ETXTBSY).
+    let mut child = Command::new("/bin/sh")
+        .args([
+            "-c",
+            "cat > \"$1\" && chmod 0755 \"$1\" && mv -f \"$1\" \"$2\"",
+            "--",
+        ])
+        .arg(&tmp)
+        .arg(&program)
+        .stdin(Stdio::piped())
+        .spawn()
+        .expect("spawn sh");
+    child
+        .stdin
+        .take()
+        .expect("stdin")
+        .write_all(script.as_bytes())
+        .expect("write script");
+    assert!(child.wait().expect("wait sh").success(), "install script");
     (GhCli { program }, dir)
 }
 
