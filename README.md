@@ -10,12 +10,14 @@
 <div align="center">
 
 [![forms](https://github.com/ryanduguid/.github/actions/workflows/forms.yml/badge.svg?branch=main)](https://github.com/ryanduguid/.github/actions/workflows/forms.yml)
+[![Codecov](https://codecov.io/gh/ryanduguid/.github/graph/badge.svg)](https://codecov.io/gh/ryanduguid/.github)
 [![Mutation score (binary drift checks)](https://img.shields.io/endpoint?url=https%3A%2F%2Fraw.githubusercontent.com%2Fryanduguid%2F.github%2Fmain%2F.github%2Fmutation-score%2Fbadge.json)](.github/mutation-score/report.md)
 [![CodeQL](https://github.com/ryanduguid/.github/actions/workflows/codeql.yml/badge.svg?branch=main)](https://github.com/ryanduguid/.github/actions/workflows/codeql.yml)
 [![SonarCloud](https://sonarcloud.io/api/project_badges/measure?project=ryanduguid_.github&metric=alert_status)](https://sonarcloud.io/summary/new_code?id=ryanduguid_.github)
 [![Codacy code quality](https://app.codacy.com/project/badge/Grade/e1ac7f96416b4b379e8d02ae0c792754)](https://app.codacy.com/gh/ryanduguid/.github/dashboard)<br>
 [![OpenSSF Scorecard](https://raw.githubusercontent.com/ryanduguid/.github/badges/ryanduguid/.github.svg)](https://scorecard.dev/viewer/?uri=github.com/ryanduguid/.github)
-[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16648/badge)](https://www.bestpractices.dev/projects/16648)<br>
+[![OpenSSF Best Practices](https://www.bestpractices.dev/projects/16648/badge)](https://www.bestpractices.dev/projects/16648)
+[![dependency status](https://deps.rs/repo/github/ryanduguid/.github/status.svg?path=tools/drift)](https://deps.rs/repo/github/ryanduguid/.github?path=tools/drift)<br>
 [![licence: CC BY 4.0](.github/assets/badges/licence.svg)](LICENSE)
 
 [What a repository inherits](#what-a-repository-inherits) · [Scorecard badges](#scorecard-badges) · [Drift report](#drift-report) · [What this repository keeps](#what-this-repository-keeps-to-itself) · [Licence](#licence)
