@@ -1,0 +1,58 @@
+# SonarCloud coverage
+
+The [shared workflow](../../.github/workflows/import-coverage.yml) checks coverage
+from successful GitHub Actions builds. The build runs the tests and publishes
+LCOV or Cobertura. The reader merges measured lines and branches, checks their
+paths against the Git revision and writes SonarCloud generic coverage XML.
+Existing Codecov uploads and quality gates still run.
+
+## Use a public project
+
+Each row in [projects.tsv](projects.tsv) binds a public repository and its numeric
+ID to its SonarCloud organisation, project, default branch, workflow file and
+coverage artefact names. A trailing asterisk matches a non-empty suffix.
+The build's run name records the PR number, target branch, base and tested
+merge. GitHub sometimes omits the PR link on forks. The reader checks both
+parents of that merge and requires the same run name on companion builds.
+The caller names the build workflow and pins this reusable workflow to a full
+commit. Keep the event filter and the project row in sync if the build moves.
+When the reader changes, commit it first. Then update the 3 reader references
+in the workflow to that reviewed commit. The reader test checks that all 3
+references resolve to the same source tree as the tested change.
+
+1. Keep automatic analysis enabled. Leave the repository variable
+   `SONAR_CI_MODE` unset for verification. Check a successful default branch
+   build and a pull request build, including a fork where available. Use the
+   coverage workflow's manual input to replay a successful run by ID. Older
+   pull request runs without the tested merge need a new build.
+2. Confirm the revision, report sources and the project returned by GitHub
+   authentication in the workflow summary. Verification never publishes.
+3. After those checks pass, disable automatic analysis for this project,
+   set `SONAR_CI_MODE` to `live` and replay the current default branch run.
+   Confirm a passing quality gate, the same revision and positive coverage on
+   a measured source file. Repeat for open pull requests. If activation fails,
+   restore verification mode and automatic analysis for that project.
+
+The default branch workflow reads reports as data. It never runs a contributor's
+build scripts. A separate job checks the sealed inputs and current build again
+before requesting short-lived project authentication. The scanner uses the
+default branch analysis scope and the reviewed project key.
+
+A live scan fails on missing or zero coverage. A pull request may have no
+coverable changes when both the report and the service show none. A daily
+check compares the published revision with the default branch and requires
+positive coverage on a primary-language file even if the producer stops running.
+
+## Check a change
+
+Run these commands here. The command tests provide offline responses for
+GitHub, SonarCloud, Git and the archive checksum tool.
+
+```sh
+cargo build --locked
+cargo fmt --check
+cargo clippy --locked --all-targets -- -D warnings
+cargo test --locked
+cargo audit --deny unsound --deny yanked
+cargo llvm-cov --locked --lcov --output-path sonar-reader.lcov
+```

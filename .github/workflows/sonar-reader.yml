@@ -1,0 +1,83 @@
+name: Coverage reader tests
+# Record the tested merge even when GitHub omits the fork link from workflow_run.
+run-name: ${{ github.event_name == 'pull_request' && format('PR {0} {1} {2} {3}', github.event.number, github.base_ref, github.event.pull_request.base.sha, github.sha) || '' }}
+
+on:
+  pull_request:
+  push:
+    branches: [main]
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.event_name == 'pull_request' && github.ref || github.sha }}
+  cancel-in-progress: ${{ github.event_name == 'pull_request' }}
+
+jobs:
+  coverage:
+    name: Check the coverage reader
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    defaults:
+      run:
+        working-directory: tools/sonar
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+          fetch-depth: 0
+      - name: Check that every reader pin matches this source tree
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mapfile -t pins < <(sed -nE 's/^ +ref: ([0-9a-f]{40})$/\1/p' .github/workflows/import-coverage.yml)
+          [[ ${#pins[@]} == 3 ]]
+          for pin in "${pins[@]}"; do
+            # Squash merges can leave the immutable reader outside main's history.
+            if ! git cat-file -e "$pin^{commit}" 2>/dev/null; then
+              git fetch --depth=1 --no-tags --no-recurse-submodules https://github.com/ryanduguid/.github.git "$pin"
+            fi
+            [[ "$(git rev-parse "$pin:tools/sonar")" == "$(git rev-parse HEAD:tools/sonar)" ]]
+          done
+      - name: Install the pinned toolchain
+        run: rustup toolchain install
+      - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2
+        with:
+          tool: cargo-llvm-cov@0.9.2,cargo-audit@0.23.0
+          fallback: none
+      - name: Check formatting, lint and audit the lockfile
+        run: |
+          cargo fmt --check
+          cargo clippy --locked --all-targets -- -D warnings
+          cargo audit --deny unsound --deny yanked
+      - name: Exercise the reader against offline fixtures
+        run: cargo llvm-cov --locked --lcov --output-path sonar-reader.lcov
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: coverage-sonar-reader
+          path: tools/sonar/sonar-reader.lcov
+          if-no-files-found: error
+
+  codecov:
+    name: Upload reader coverage to Codecov
+    needs: coverage
+    timeout-minutes: 10
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      id-token: write # Authenticate the Codecov upload with OIDC; no stored token.
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          name: coverage-sonar-reader
+      - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
+        with:
+          use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
+          files: sonar-reader.lcov
+          disable_search: true
+          fail_ci_if_error: true

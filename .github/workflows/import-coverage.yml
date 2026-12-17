@@ -1,0 +1,259 @@
+name: Import measured coverage
+
+on:
+  workflow_call:
+    inputs:
+      run_id:
+        required: true
+        type: string
+
+permissions: {}
+
+env:
+  MODE: ${{ vars.SONAR_CI_MODE || 'verify' }}
+  RUN_ID: ${{ inputs.run_id }}
+  CARGO_PROFILE_DEV_DEBUG: '0'
+  CARGO_INCREMENTAL: '0'
+
+jobs:
+  health:
+    if: >-
+      github.event_name == 'schedule' && vars.SONAR_CI_MODE == 'live' &&
+      (github.repository_owner == 'ryanduguid' || github.repository_owner == 'yungSNAT') &&
+      !github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch)
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      contents: read
+    steps:
+      - name: Check out only the pinned report reader
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/.github
+          ref: 942bede7ee4dcc42348d63a90991315a60d75c2c
+          path: control
+          sparse-checkout: tools/sonar
+          persist-credentials: false
+      - name: Check the current revision and measured application files
+        working-directory: control/tools/sonar
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: cargo run --locked -- health
+
+  prepare:
+    if: >-
+      (github.repository_owner == 'ryanduguid' || github.repository_owner == 'yungSNAT') &&
+      !github.event.repository.private && github.ref == format('refs/heads/{0}', github.event.repository.default_branch) &&
+      (github.event_name == 'workflow_dispatch' ||
+       (github.event_name == 'workflow_run' && github.event.workflow_run.conclusion == 'success' &&
+        (github.event.workflow_run.event == 'push' || github.event.workflow_run.event == 'pull_request')))
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+    outputs:
+      sha: ${{ steps.target.outputs.sha }}
+      pr: ${{ steps.target.outputs.pr }}
+      key: ${{ steps.target.outputs.key }}
+      org: ${{ steps.target.outputs.org }}
+      comparison: ${{ steps.target.outputs.comparison }}
+      digest: ${{ steps.seal.outputs.digest }}
+      package: ${{ steps.bundle.outputs.artifact-id }}
+    steps:
+      - name: Check out only the pinned report reader
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/.github
+          ref: 942bede7ee4dcc42348d63a90991315a60d75c2c
+          path: control
+          sparse-checkout: tools/sonar
+          persist-credentials: false
+      - name: Build the reader outside the tree under analysis
+        working-directory: control/tools/sonar
+        run: |
+          cargo build --locked
+          cp target/debug/sonar-coverage "$RUNNER_TEMP/reader"
+      - name: Resolve the producer and current revision
+        id: target
+        env:
+          GH_TOKEN: ${{ github.token }}
+        shell: bash
+        run: '"$RUNNER_TEMP/reader" target | tee target.txt >> "$GITHUB_OUTPUT"'
+      - name: Prepare static Git sources without running pull request code
+        if: steps.target.outputs.sha
+        env:
+          SHA: ${{ steps.target.outputs.sha }}
+          BASE: ${{ steps.target.outputs.base }}
+          DEFAULT: ${{ steps.target.outputs.default }}
+          COMPARISON: ${{ steps.target.outputs.comparison }}
+          TESTED: ${{ steps.target.outputs.tested }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          export GIT_CONFIG_NOSYSTEM=1 GIT_CONFIG_GLOBAL=/dev/null
+          git init -q --template= source
+          git -C source remote add origin "https://github.com/$GITHUB_REPOSITORY.git"
+          git -C source fetch --no-tags --no-recurse-submodules origin "$SHA" \
+            "+refs/heads/$DEFAULT:refs/remotes/origin/$DEFAULT"
+          if [[ "$BASE" != "$DEFAULT" ]]; then
+            git -C source fetch --no-tags --no-recurse-submodules origin "+refs/heads/$BASE:refs/remotes/origin/$BASE"
+          fi
+          git -C source update-ref --no-deref HEAD "$SHA"
+          git -C source read-tree "$SHA"
+          git -C source ls-files -sz > "$RUNNER_TEMP/index"
+          if grep -zEq '^120000 |^160000 ' "$RUNNER_TEMP/index"; then
+            echo '::error::Review links and submodules before analysis'
+            exit 1
+          fi
+          git -C source checkout-index --all
+          git -C source diff --no-ext-diff --quiet
+          [[ "$(git -C source rev-parse HEAD)" == "$SHA" ]]
+          [[ ! -e source/.scannerwork && ! -e source/.sonar-coverage.xml ]]
+          if [[ -n "$COMPARISON" ]]; then
+            git -C source fetch --no-tags --no-recurse-submodules origin "$TESTED"
+            [[ "$(git -C source rev-list --parents -n1 "$TESTED")" == "$TESTED $COMPARISON $SHA" ]]
+            git -C source merge-base --is-ancestor "$COMPARISON" "origin/$BASE"
+            git -C source diff --quiet "origin/$DEFAULT" HEAD -- '.cargo/config*' '*/.cargo/config*'
+            # The unprivileged PR tests use a merge checkout. Only accept line
+            # numbers for files whose contents are identical on the head.
+            git -C source diff --quiet "$TESTED" HEAD -- '*.rs' '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.rb'
+            git -C source diff --name-only "$COMPARISON...HEAD" -- '*.rs' '*.py' '*.js' '*.mjs' '*.cjs' '*.ts' '*.tsx' '*.rb' > changes.txt
+          fi
+      - name: Verify the checksums of this build's coverage artifacts
+        if: steps.target.outputs.sha
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ steps.target.outputs.sha }}
+          PR: ${{ steps.target.outputs.pr }}
+          TESTED: ${{ steps.target.outputs.tested }}
+          BASE: ${{ steps.target.outputs.base }}
+          COMPARISON: ${{ steps.target.outputs.comparison }}
+        run: '"$RUNNER_TEMP/reader" fetch'
+      - name: Check the measured lines against their sources before authentication
+        if: steps.target.outputs.sha
+        env:
+          PR: ${{ steps.target.outputs.pr }}
+          SHA: ${{ steps.target.outputs.sha }}
+          COMPARISON: ${{ steps.target.outputs.comparison }}
+          BRANCH: ${{ steps.target.outputs.branch }}
+          BASE: ${{ steps.target.outputs.base }}
+          DEFAULT: ${{ steps.target.outputs.default }}
+          KEY: ${{ steps.target.outputs.key }}
+          ORG: ${{ steps.target.outputs.org }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -n "$PR" && ! -s changes.txt ]] && ! compgen -G 'reports/*.zip' >/dev/null; then
+            printf '%s\n' '<coverage version="1"/>' > sonar-coverage.xml
+          else
+            "$RUNNER_TEMP/reader" report source reports sonar-coverage.xml
+          fi
+          MODE=verify "$RUNNER_TEMP/reader" verify | tee -a "$GITHUB_STEP_SUMMARY"
+          # Import the existing automatic-analysis scope from the trusted default
+          # branch. A fork's scanner settings must not choose the destination.
+          settings=source/sonar-project.properties
+          : > "$settings"
+          if git -C source cat-file -e "origin/$DEFAULT:.sonarcloud.properties" 2>/dev/null; then
+            git -C source show "origin/$DEFAULT:.sonarcloud.properties" > "$settings"
+          fi
+          {
+            echo
+            echo "sonar.organization=$ORG"
+            echo "sonar.projectKey=$KEY"
+            echo "sonar.scm.revision=$SHA"
+            echo 'sonar.qualitygate.wait=true'
+            if [[ -n "$PR" ]]; then
+              echo "sonar.pullrequest.key=$PR"
+              echo "sonar.pullrequest.branch=$BRANCH"
+              echo "sonar.pullrequest.base=$BASE"
+            fi
+          } >> "$settings"
+      - name: Bind the static inputs to this workflow run
+        if: steps.target.outputs.sha
+        id: seal
+        run: |
+          tar -cf "$RUNNER_TEMP/inputs.tar" source sonar-coverage.xml target.txt
+          echo "digest=$(sha256sum "$RUNNER_TEMP/inputs.tar" | cut -d' ' -f1)" >> "$GITHUB_OUTPUT"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        id: bundle
+        if: steps.target.outputs.sha
+        with:
+          name: sonar-inputs-${{ github.run_attempt }}
+          path: ${{ runner.temp }}/inputs.tar
+          compression-level: 1
+          if-no-files-found: error
+          retention-days: 1
+
+  scan:
+    needs: prepare
+    if: needs.prepare.outputs.sha
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    steps:
+      - name: Check out the same pinned reader
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          repository: ryanduguid/.github
+          ref: 942bede7ee4dcc42348d63a90991315a60d75c2c
+          path: control
+          sparse-checkout: tools/sonar
+          persist-credentials: false
+      - name: Build the reader before loading any reports
+        working-directory: control/tools/sonar
+        run: |
+          cargo build --locked
+          cp target/debug/sonar-coverage "$RUNNER_TEMP/reader"
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          artifact-ids: ${{ needs.prepare.outputs.package }}
+          merge-multiple: true
+          path: ${{ runner.temp }}/verified
+      - name: Confirm integrity and recheck the producer before authentication
+        env:
+          DIGEST: ${{ needs.prepare.outputs.digest }}
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          archive="$RUNNER_TEMP/verified/inputs.tar"
+          [[ "$DIGEST" =~ ^[a-f0-9]{64}$ ]]
+          printf '%s  %s\n' "$DIGEST" "$archive" | sha256sum --check
+          tar -xf "$archive"
+          "$RUNNER_TEMP/reader" target > current.txt
+          cmp target.txt current.txt
+          echo "sonar.coverageReportPaths=$GITHUB_WORKSPACE/sonar-coverage.xml" >> source/sonar-project.properties
+      - name: Authenticate for the bound public project
+        id: auth
+        uses: SonarSource/sonarqube-auth-action@b372e2c2930aadfcc4f4399446da1e12772709ad # v1.2.0
+        with:
+          project-key: ${{ needs.prepare.outputs.key }}
+          export-env: 'false'
+      - name: Verify the organisation and project
+        env:
+          ORG: ${{ steps.auth.outputs.organization }}
+          KEY: ${{ steps.auth.outputs.project-key }}
+          EXPECTED_ORG: ${{ needs.prepare.outputs.org }}
+          EXPECTED_KEY: ${{ needs.prepare.outputs.key }}
+        run: |
+          [[ -n "$KEY" && "$KEY" == "$EXPECTED_KEY" && "$ORG" == "$EXPECTED_ORG" ]]
+          echo "Verified $ORG/$KEY for run $RUN_ID ($MODE)" >> "$GITHUB_STEP_SUMMARY"
+      - name: Import coverage and wait for the quality gate
+        if: env.MODE == 'live'
+        uses: SonarSource/sonarqube-scan-action@df8fcbf68e4d0aa897a60b23717c13dec6bfe079 # v9.0.0
+        with:
+          projectBaseDir: source
+        env:
+          SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
+          RUSTUP_TOOLCHAIN: stable
+      - name: Require measured coverage on the requested revision
+        env:
+          PR: ${{ needs.prepare.outputs.pr }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          COMPARISON: ${{ needs.prepare.outputs.comparison }}
+        shell: bash
+        run: '"$RUNNER_TEMP/reader" verify | tee -a "$GITHUB_STEP_SUMMARY"'

@@ -1,0 +1,316 @@
+use super::*;
+use serde_json::json;
+use std::collections::BTreeSet;
+use std::io::{Cursor, Write};
+
+fn project() -> Project {
+    Project::lookup("ryanduguid/.github").unwrap()
+}
+
+#[test]
+fn public_bindings_are_unique_and_closed() {
+    for name in ["other/repo", "other/.github", "owner/private", ""] {
+        assert!(Project::lookup(name).is_err());
+    }
+    assert!(Project::from_table("owner/repo", "missing columns").is_err());
+    let mut ids = BTreeSet::new();
+    let mut keys = BTreeSet::new();
+    for row in include_str!("../projects.tsv").lines() {
+        let p = Project::lookup(row.split('\t').next().unwrap()).unwrap();
+        assert!(ids.insert(p.id) && keys.insert(p.key));
+        assert!(p.workflow.ends_with(".yml") && !p.groups.is_empty());
+    }
+    assert_eq!(ids.len(), 20);
+}
+
+fn build() -> Value {
+    let p = project();
+    json!({"id":9,"repository":{"id":p.id,"full_name":p.repo,"private":false},
+       "path":format!(".github/workflows/{}",p.workflow),"conclusion":"success",
+       "event":"push","head_sha":"a".repeat(40),"head_branch":"main",
+       "head_repository":{"id":p.id,"owner":{"login":"ryanduguid"}},"pull_requests":[]})
+}
+
+#[test]
+fn only_current_successful_public_builds() -> Result<()> {
+    let p = project();
+    let run = build();
+    let target = |r: &Value| {
+        p.select(r, 9, false, |path| {
+            assert_eq!(path, "branches/main");
+            Ok(json!({"commit":{"sha":"a".repeat(40)}}))
+        })
+    };
+    assert!(target(&run)?.unwrap().ends_with("base=main"));
+    assert!(
+        p.select(&run, 9, false, |_| Ok(json!({"commit":{"sha":"bad"}})))
+            .is_err()
+    );
+    let mut other = run.clone();
+    other["event"] = json!("schedule");
+    assert!(target(&other)?.is_none());
+    other = run.clone();
+    other["head_sha"] = json!("b".repeat(40));
+    assert!(target(&other)?.is_none());
+    for (key, value) in [
+        ("id", json!(77)),
+        ("conclusion", json!("failure")),
+        ("path", json!("other")),
+        ("head_sha", json!("short")),
+    ] {
+        let mut bad = run.clone();
+        bad[key] = value;
+        assert!(target(&bad).is_err());
+    }
+    for (key, value) in [
+        ("id", json!(0)),
+        ("private", json!(true)),
+        ("full_name", json!("other/repo")),
+    ] {
+        let mut bad = run.clone();
+        bad["repository"][key] = value;
+        assert!(target(&bad).is_err());
+    }
+    Ok(())
+}
+
+fn fork_run() -> (Value, Value) {
+    let p = project();
+    let mut run = build();
+    run["event"] = json!("pull_request");
+    run["head_branch"] = json!("feature/one");
+    run["head_repository"] = json!({"id":10,"owner":{"login":"contributor"}});
+    let pr = json!({"number":7,"state":"open","base":{"repo":{"id":p.id},"ref":"main","sha":"b".repeat(40)},
+       "head":{"repo":{"id":10},"ref":"feature/one","sha":run["head_sha"]}});
+    (run, pr)
+}
+
+fn select(r: &Value, rows: Value, replay: bool) -> Result<Option<String>> {
+    project().select(r, 9, replay, |path| {
+        assert!(path.contains("head=contributor:feature/one&"));
+        Ok(rows.clone())
+    })
+}
+
+#[test]
+fn forks_require_one_matching_head_and_a_trusted_base() -> Result<()> {
+    let (mut run, mut pr) = fork_run();
+    assert!(select(&run, json!([pr]), false).is_err());
+    run["display_title"] = json!("older build");
+    assert!(select(&run, json!([pr]), false).is_err());
+    run["display_title"] = json!("PR 7 main bad merge");
+    assert!(select(&run, json!([pr]), false).is_err());
+    run["display_title"] = json!(format!("PR 7 main {} {}", "c".repeat(40), "d".repeat(40)));
+    let mut retargeted = pr.clone();
+    retargeted["base"]["ref"] = json!("another");
+    assert!(select(&run, json!([retargeted]), false).is_err());
+    retargeted["number"] = json!(8);
+    assert!(select(&run, json!([retargeted]), false)?.is_none());
+    assert!(
+        select(&run, json!([pr]), false)?
+            .unwrap()
+            .starts_with("pr=7\n")
+    );
+    assert!(select(&run, json!([pr, pr]), false).is_err());
+    run["pull_requests"] = json!([{"number":7,"head":{"sha":run["head_sha"]},"base":{"ref":"main","sha":"c".repeat(40)}}]);
+    assert!(
+        select(&run, json!([pr]), false)?
+            .unwrap()
+            .contains(&format!(
+                "comparison={}\ntested={}",
+                "c".repeat(40),
+                "d".repeat(40)
+            ))
+    );
+    assert!(select(&run, Value::Array(vec![pr.clone(); 100]), false).is_err());
+    let mut mismatched = run.clone();
+    mismatched["pull_requests"][0]["head"]["sha"] = json!("d".repeat(40));
+    assert!(select(&mismatched, json!([pr]), false).is_err());
+    mismatched["pull_requests"][0]["number"] = json!(99);
+    assert!(select(&mismatched, json!([pr]), false).is_err());
+    pr["state"] = json!("closed");
+    assert!(select(&run, json!([pr]), false)?.is_none());
+    assert!(select(&run, json!([pr]), true)?.is_some());
+    pr["head"]["repo"]["id"] = json!(12);
+    assert!(select(&run, json!([pr]), true)?.is_none());
+    run["head_branch"] = json!("invalid\nref");
+    assert!(select(&run, json!([]), false).is_err());
+    Ok(())
+}
+
+fn data(name: &str, content: &str) -> Result<report::Coverage> {
+    let mut out = zip::ZipWriter::new(Cursor::new(Vec::new()));
+    out.start_file(name, zip::write::SimpleFileOptions::default())?;
+    out.write_all(content.as_bytes())?;
+    let mut data = report::Coverage::default();
+    data.read(out.finish()?, "repo")?;
+    Ok(data)
+}
+
+fn convert(name: &str, s: &str) -> Result<String> {
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize()?;
+    let mut out = Vec::new();
+    data(name, s)?.write(&root, &mut out)?;
+    Ok(String::from_utf8(out)?)
+}
+
+#[test]
+fn union_lines_and_branches_preserves_uncovered_lines() -> Result<()> {
+    let xml = convert(
+        "coverage.info",
+        concat!(
+            "SF:/home/runner/work/repo/repo/src/main.rs\nDA:1,0\nDA:2,0\nBRDA:1,0,1,-\nend_of_record\n",
+            "SF:D:\\a\\repo\\repo\\src\\x\\..\\main.rs\r\nDA:1,2\r\nBRDA:1,0,1,1\r\nBRDA:1,0,0,0\r\nend_of_record"
+        ),
+    )?;
+    assert_eq!(xml.matches("<file ").count(), 1);
+    assert!(xml.contains(r#"covered="true" branchesToCover="2" coveredBranches="1""#));
+    assert!(xml.contains(r#"lineNumber="2" covered="false""#));
+    assert!(verify::expected(&xml, None)?.contains("src/main.rs"));
+    let changes =
+        |hunk: &str| verify::expected(&xml, Some(&format!("+++ b/src/main.rs\n@@ -1 +{hunk} @@")));
+    assert!(changes("2")?.contains("src/main.rs"));
+    assert!(changes("3,9")?.is_empty());
+    assert!(changes("1,0")?.is_empty());
+    assert!(changes("invalid").is_err());
+    assert!(verify::expected(&xml.replace("lineNumber=\"1\"", "lineNumber=\"x\""), None).is_err());
+    let report = data(
+        "file.info",
+        "SF:src/main.rs\nDA:1,1\nBRDA:1,0,0,1\nend_of_record",
+    )?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).canonicalize()?;
+    let mut valid = Vec::new();
+    report.write(&root, &mut valid)?;
+    let valid = String::from_utf8(valid)?;
+    for part in ["lineNumber", "branchesToCover"] {
+        let mut limited = vec![0; valid.find(part).unwrap()];
+        assert!(report.write(&root, limited.as_mut_slice()).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn cobertura_counts_branches_and_rejects_ambiguous_or_invalid_xml() -> Result<()> {
+    let report = r#"<coverage><source>src</source><class filename="main.rs"><line hits="1" number="1" condition-coverage="50% (1/2)"/></class></coverage>"#;
+    let xml = convert("coverage.xml", report)?;
+    assert!(data("bad.xml", &report.replace("hits=\"1\"", "hits=\"x\"")).is_err());
+    assert!(xml.contains(r#"path="src/main.rs""#));
+    assert!(xml.contains(r#"branchesToCover="2" coveredBranches="1""#));
+    for text in [
+        report.replace("1/2", "3/2"),
+        report.replace("src", "../parent"),
+        report.replace("<source>", "<source/><source>"),
+        "<coverage/>".into(),
+        "<wrong/>".into(),
+    ] {
+        assert!(data("x.xml", &text).is_err());
+    }
+    Ok(())
+}
+
+#[test]
+fn malformed_joined_foreign_or_empty_inputs_fail_closed() {
+    assert!(data("empty.txt", "irrelevant").is_err());
+    assert!(
+        data(
+            "empty.info",
+            "TN:sample\nSF:src/main.rs\nDA:1,1\nLF:1\nend_of_record"
+        )
+        .is_ok()
+    );
+    assert!(convert("simple.xml",r#"<coverage><class filename="src/main.rs"><line hits="1" number="1"/></class></coverage>"#).is_ok());
+    for input in [
+        "",
+        "DA:1,1",
+        "BRDA:1,1,0,0",
+        "end_of_record",
+        "SF:s\nSF:t",
+        "SF:src/main.rs\nDA:1,1",
+        "SF:src/main.rs\nDA:1,1\nend_of_recordSF:t\nDA:1,1\nend_of_record",
+        "SF:../elsewhere\nDA:1,1\nend_of_record",
+        "SF:.git/HEAD\nDA:1,1\nend_of_record",
+        "SF:/other/src/main.rs\nDA:1,1\nend_of_record",
+        "SF:missing.rs\nDA:1,1\nend_of_record",
+        "SF:src/main.rs\nDA:1,0\nend_of_record",
+        "SF:src/main.rs\nDA:0,1\nend_of_record",
+        "SF:src/main.rs\nDA:9999999,1\nend_of_record",
+    ] {
+        assert!(convert("a.lcov", input).is_err());
+    }
+}
+
+#[test]
+fn cloud_checks_require_the_exact_project_revision_and_measured_file() {
+    let p = project();
+    let revision = "c".repeat(40);
+    let files = BTreeSet::from(["src/main.rs".to_string()]);
+    let confirm = |key: &str, rev: &str, measure: &str, name: &str, value: &str| {
+        p.confirm(&revision,"",&files,|query|{
+            assert!(query.contains(p.key) && query.contains("branch=main"));
+            if query.starts_with("project_analyses/") {
+                Ok(json!({"analyses":[{"revision":rev}]}))
+            } else if query.starts_with("measures/component_tree?") {
+                Ok(json!({"components":[{"path":name,"measures":[{"metric":"coverage","value":value}]}],"paging":{"total":1}}))
+            } else {
+                Ok(json!({"component":{"key":key,"measures":[{"metric":"lines_to_cover","value":"4"},{"metric":"coverage","value":measure}]}}))
+            }
+        })
+    };
+    assert!(confirm(p.key, &revision, "25", "src/main.rs", "50").is_ok());
+    for (key, rev, m, file, v) in [
+        ("wrong", &revision, "25", "src/main.rs", "50"),
+        (p.key, &"b".repeat(40), "25", "src/main.rs", "50"),
+        (p.key, &revision, "0", "src/main.rs", "50"),
+        (p.key, &revision, "", "src/main.rs", "50"),
+        (p.key, &revision, "25", "wrong.rs", "50"),
+        (p.key, &revision, "25", "src/main.rs", "0"),
+    ] {
+        assert!(confirm(key, rev, m, file, v).is_err());
+    }
+}
+
+#[test]
+fn pr_zero_lines_requires_a_report_with_no_changed_measured_lines() {
+    let p = project();
+    let revision = "a".repeat(40);
+    let check = |paths: &BTreeSet<String>, metrics: Value| {
+        p.confirm(&revision,"8",paths,|url|{
+        if url.starts_with("project_pull_requests") {
+            Ok(json!({"pullRequests":[{"key":"8","commit":{"sha":revision}}]}))
+        } else {
+            assert!(url.contains("pullRequest=8"));
+            Ok(json!({"component":{"key":p.key,"measures":metrics},"components":[{"path":"src/main.rs","measures":metrics}]}))
+        }
+    })
+    };
+    let none = BTreeSet::new();
+    let changed = BTreeSet::from(["src/main.rs".to_string()]);
+    let zero = json!([{"metric":"new_lines_to_cover","periods":[{"value":"0"}]}]);
+    assert!(check(&none, zero.clone()).is_ok());
+    assert!(check(&changed, zero).is_err());
+    assert!(check(&none, json!([])).is_err());
+    let mut new = json!([{"metric":"new_lines_to_cover","period":{"value":"2"}},{"metric":"new_coverage","period":{"value":"0"}}]);
+    assert!(check(&changed, new.clone()).is_err());
+    new[1]["period"]["value"] = json!("50");
+    assert!(check(&none, new.clone()).is_err());
+    assert!(check(&changed, new).is_ok());
+}
+
+#[test]
+fn daily_check_requires_a_covered_file_in_the_primary_language() -> Result<()> {
+    let p = Project::lookup("yungSNAT/homebrew-tap")?;
+    let sha = "d".repeat(40);
+    let results = |url: &str| {
+        let metrics =
+            json!([{"metric":"coverage","value":"83.3"},{"metric":"lines_to_cover","value":"6"}]);
+        if url.contains("p=1") {
+            return Ok(json!({"components":[],"paging":{"total":101}}));
+        }
+        Ok(
+            json!({"analyses":[{"revision":sha}],"component":{"key":p.key,"measures":metrics},
+            "components":[{"path":"tap.rb","measures":metrics},{"path":"index.js","measures":metrics}]}),
+        )
+    };
+    p.confirm(&sha, "", &BTreeSet::new(), results)?;
+    p.confirm(&sha, "", &BTreeSet::from(["index.js".into()]), results)
+}
