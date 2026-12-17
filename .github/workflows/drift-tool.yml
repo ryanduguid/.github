@@ -1,4 +1,6 @@
 name: drift tool
+# Record the tested merge even when GitHub omits the fork link from workflow_run.
+run-name: ${{ github.event_name == 'pull_request' && format('PR {0} {1} {2} {3}', github.event.number, github.base_ref, github.event.pull_request.base.sha, github.sha) || '' }}
 
 # Lints, tests and measures tools/drift, the drift report's Rust source, on every
 # pull request and push to main. The tests answer from recorded responses and
@@ -99,7 +101,7 @@ jobs:
           name: coverage-drift
       - uses: codecov/codecov-action@303a32d7a59b442fa8d48b6a1cc6825c09c847a5 # v7.1.1
         with:
-          use_oidc: true
+          use_oidc: ${{ github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository }}
           files: drift.lcov
           disable_search: true
           fail_ci_if_error: true

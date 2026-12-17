@@ -1,0 +1,17 @@
+[package]
+name = "sonar-coverage"
+version = "0.1.0"
+edition = "2024"
+rust-version = "1.100"
+publish = false
+license = "CC-BY-4.0"
+description = "Check GitHub coverage reports and published SonarCloud results"
+
+[[test]]
+name = "cli"
+harness = false
+
+[dependencies]
+roxmltree = "0.21.3"
+serde_json = "1.0.157"
+zip = { version = "9.9.0", default-features = false, features = ["deflate-flate2-zlib-rs"] }
