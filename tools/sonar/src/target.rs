@@ -16,6 +16,19 @@ fn field<'a>(v: &'a Value, key: &str) -> Result<&'a str> {
     Ok(v[key].as_str().ok_or("missing GitHub field")?)
 }
 
+fn tested_merge(run: &Value) -> Result<(u64, &str, &str, &str)> {
+    let stamp = field(run, "display_title")?;
+    let fields: Vec<_> = stamp.split_ascii_whitespace().collect();
+    let ["PR", number, branch_name, comparison, tested] = fields[..] else {
+        return Err("missing tested merge".into());
+    };
+    let number = number.parse::<u64>()?;
+    if number == 0 || !branch(branch_name) || !sha(comparison) || !sha(tested) {
+        return Err("invalid tested merge".into());
+    }
+    Ok((number, branch_name, comparison, tested))
+}
+
 impl Project {
     pub(super) fn target(&self) -> Result<()> {
         let id = env::var("RUN_ID")?.parse::<u64>()?;
@@ -79,15 +92,7 @@ impl Project {
     }
 
     fn pull(&self, run: &Value, pulls: &Value, replay: bool) -> Result<Option<String>> {
-        let stamp = field(run, "display_title")?;
-        let fields: Vec<_> = stamp.split_ascii_whitespace().collect();
-        let ["PR", number, branch_name, comparison, tested] = fields[..] else {
-            return Err("missing tested merge".into());
-        };
-        let number = number.parse::<u64>()?;
-        if number == 0 || !branch(branch_name) || !sha(comparison) || !sha(tested) {
-            return Err("invalid tested merge".into());
-        }
+        let (number, branch_name, comparison, tested) = tested_merge(run)?;
         let mut found = None;
         let rows = pulls.as_array().ok_or("missing pull requests")?;
         let linked = run["pull_requests"]
@@ -153,7 +158,14 @@ impl Project {
         }
         fs::create_dir("reports")?;
         self.download(id, &head, self.groups, main)?;
-        let extras: &[(&str, &str)] = match self.repo {
+        for &(file, group) in self.companions() {
+            self.companion(&head, &stamp, file, group)?;
+        }
+        Ok(())
+    }
+
+    fn companions(&self) -> &'static [(&'static str, &'static str)] {
+        match self.repo {
             "ryanduguid/.github" => &[("sonar-reader.yml", "coverage-sonar-reader")],
             "yungSNAT/Puritanical" => &[("test.yml", "node-coverage")],
             "ryanduguid/australian-accounting" => &[
@@ -168,43 +180,45 @@ impl Project {
                 ),
             ],
             _ => &[],
-        };
-        for (file, group) in extras {
-            let event = if main { "push" } else { "pull_request" };
-            let path =
-                format!("actions/workflows/{file}/runs?event={event}&head_sha={head}&per_page=1");
-            // Some companions finish after the primary workflow. Wait only for
-            // pending work. A completed failure must never turn into partial coverage.
-            let mut runs = self.get(&path)?;
-            for attempt in 1..=32 {
-                let run = &runs["workflow_runs"][0];
-                if run.is_null() || run["status"] == "completed" {
-                    break;
-                }
-                std::thread::sleep(std::time::Duration::from_secs((attempt * attempt).min(20)));
-                runs = self.get(&path)?;
-            }
-            let run = &runs["workflow_runs"][0];
-            if run.is_null() && *file == "calculators-npm.yml" && main {
-                continue; // Path-filtered pushes.
-            }
-            if (!main && run["display_title"] != stamp)
-                || (main && run["head_branch"] != self.default)
-                || run["conclusion"] != "success"
-                || run["event"] != event
-                || run["head_sha"] != head
-                || run["repository"]["id"] != self.id
-                || run["path"] != format!(".github/workflows/{file}")
-            {
-                return Err("missing or unsuccessful companion workflow".into());
-            }
-            self.download(
-                run["id"].as_u64().ok_or("unknown run")?,
-                &head,
-                group,
-                main && *file != "calculators-npm.yml",
-            )?;
         }
+    }
+
+    fn companion(&self, head: &str, stamp: &str, file: &str, group: &str) -> Result<()> {
+        let main = stamp.is_empty();
+        let event = if main { "push" } else { "pull_request" };
+        let path =
+            format!("actions/workflows/{file}/runs?event={event}&head_sha={head}&per_page=1");
+        // Some companions finish after the primary workflow. Wait only for
+        // pending work. A completed failure must never turn into partial coverage.
+        let mut runs = self.get(&path)?;
+        for attempt in 1..=32 {
+            let run = &runs["workflow_runs"][0];
+            if run.is_null() || run["status"] == "completed" {
+                break;
+            }
+            std::thread::sleep(std::time::Duration::from_secs((attempt * attempt).min(20)));
+            runs = self.get(&path)?;
+        }
+        let run = &runs["workflow_runs"][0];
+        if run.is_null() && file == "calculators-npm.yml" && main {
+            return Ok(()); // Path-filtered pushes.
+        }
+        if (!main && run["display_title"] != stamp)
+            || (main && run["head_branch"] != self.default)
+            || run["conclusion"] != "success"
+            || run["event"] != event
+            || run["head_sha"] != head
+            || run["repository"]["id"] != self.id
+            || run["path"] != format!(".github/workflows/{file}")
+        {
+            return Err("missing or unsuccessful companion workflow".into());
+        }
+        self.download(
+            run["id"].as_u64().ok_or("unknown run")?,
+            head,
+            group,
+            main && file != "calculators-npm.yml",
+        )?;
         Ok(())
     }
 

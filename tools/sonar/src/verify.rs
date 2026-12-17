@@ -126,15 +126,14 @@ impl Project {
         }
     }
 
-    pub(crate) fn confirm(
+    fn revision(
         &self,
         revision: &str,
         pr: &str,
-        paths: &BTreeSet<String>,
-        get: impl Fn(&str) -> Result<Value>,
-    ) -> Result<()> {
+        get: &impl Fn(&str) -> Result<Value>,
+    ) -> Result<String> {
         let key = self.key;
-        let (revision_ok, selector, prefix) = if pr.is_empty() {
+        let (revision_ok, selector) = if pr.is_empty() {
             let branch = self.default;
             let result = get(&format!(
                 "project_analyses/search?project={key}&branch={branch}&ps=1"
@@ -142,7 +141,6 @@ impl Project {
             (
                 result["analyses"][0]["revision"] == revision,
                 format!("branch={branch}"),
-                "",
             )
         } else {
             let id = pr.parse::<u64>()?;
@@ -152,11 +150,24 @@ impl Project {
                 .ok_or("missing pull requests")?
                 .iter()
                 .any(|p| p["key"] == pr && p["commit"]["sha"] == revision);
-            (matched, format!("pullRequest={id}"), "new_")
+            (matched, format!("pullRequest={id}"))
         };
         if !revision_ok {
             return Err("SonarCloud revision mismatch".into());
         }
+        Ok(selector)
+    }
+
+    pub(crate) fn confirm(
+        &self,
+        revision: &str,
+        pr: &str,
+        paths: &BTreeSet<String>,
+        get: impl Fn(&str) -> Result<Value>,
+    ) -> Result<()> {
+        let key = self.key;
+        let selector = self.revision(revision, pr, &get)?;
+        let prefix = if pr.is_empty() { "" } else { "new_" };
         let metric = format!("{prefix}coverage");
         let lines = format!("{prefix}lines_to_cover");
         let query = format!("component={key}&{selector}&metricKeys={lines},{metric}");

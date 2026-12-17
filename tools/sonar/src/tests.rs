@@ -74,15 +74,21 @@ fn only_current_successful_public_builds() -> Result<()> {
     Ok(())
 }
 
-#[test]
-fn forks_require_one_matching_head_and_a_trusted_base() -> Result<()> {
+fn fork_run() -> (Value, Value) {
     let p = project();
     let mut run = build();
     run["event"] = json!("pull_request");
     run["head_branch"] = json!("feature/one");
     run["head_repository"] = json!({"id":10,"owner":{"login":"contributor"}});
-    let mut pr = json!({"number":7,"state":"open","base":{"repo":{"id":p.id},"ref":"main","sha":"b".repeat(40)},
+    let pr = json!({"number":7,"state":"open","base":{"repo":{"id":p.id},"ref":"main","sha":"b".repeat(40)},
        "head":{"repo":{"id":10},"ref":"feature/one","sha":run["head_sha"]}});
+    (run, pr)
+}
+
+#[test]
+fn forks_require_one_matching_head_and_a_trusted_base() -> Result<()> {
+    let p = project();
+    let (mut run, mut pr) = fork_run();
     let select = |r: &Value, rows: Value, replay| {
         p.select(r, 9, replay, |path| {
             assert!(path.contains("head=contributor:feature/one&"));

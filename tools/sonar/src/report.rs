@@ -167,16 +167,7 @@ impl Coverage {
                     .or_default();
                 l.covered |= hits > 0;
                 if let Some(cov) = row.attribute("condition-coverage") {
-                    let (hit, total) = cov
-                        .split_once('(')
-                        .and_then(|(_, x)| x.strip_suffix(')'))
-                        .and_then(|x| x.split_once('/'))
-                        .ok_or("invalid branch coverage")?;
-                    let pair = (total.parse()?, hit.parse()?);
-                    if pair.1 > pair.0 {
-                        return Err("invalid branch total".into());
-                    }
-                    l.conditions = l.conditions.max(pair);
+                    l.conditions = l.conditions.max(branch_counts(cov)?);
                 }
                 records += 1;
             }
@@ -210,26 +201,7 @@ impl Coverage {
                 if l.covered {
                     covered.insert(file.clone());
                 }
-                let (total, hits) = if l.branches.is_empty() {
-                    l.conditions
-                } else {
-                    (
-                        l.branches.len() as u32,
-                        l.branches.values().filter(|&&b| b).count() as u32,
-                    )
-                };
-                write!(
-                    out,
-                    "<lineToCover lineNumber=\"{n}\" covered=\"{}\"",
-                    l.covered
-                )?;
-                if total > 0 {
-                    write!(
-                        out,
-                        " branchesToCover=\"{total}\" coveredBranches=\"{hits}\""
-                    )?;
-                }
-                writeln!(out, "/>")?;
+                write_line(&mut out, n, l)?;
             }
             writeln!(out, "</file>")?;
         }
@@ -240,4 +212,41 @@ impl Coverage {
         }
         Ok(covered)
     }
+}
+
+fn branch_counts(cov: &str) -> Result<(u32, u32)> {
+    let (hit, total) = cov
+        .split_once('(')
+        .and_then(|(_, x)| x.strip_suffix(')'))
+        .and_then(|x| x.split_once('/'))
+        .ok_or("invalid branch coverage")?;
+    let pair = (total.parse()?, hit.parse()?);
+    if pair.1 > pair.0 {
+        return Err("invalid branch total".into());
+    }
+    Ok(pair)
+}
+
+fn write_line(mut out: impl Write, n: u32, l: &Line) -> Result<()> {
+    let (total, hits) = if l.branches.is_empty() {
+        l.conditions
+    } else {
+        (
+            l.branches.len() as u32,
+            l.branches.values().filter(|&&b| b).count() as u32,
+        )
+    };
+    write!(
+        out,
+        "<lineToCover lineNumber=\"{n}\" covered=\"{}\"",
+        l.covered
+    )?;
+    if total > 0 {
+        write!(
+            out,
+            " branchesToCover=\"{total}\" coveredBranches=\"{hits}\""
+        )?;
+    }
+    writeln!(out, "/>")?;
+    Ok(())
 }

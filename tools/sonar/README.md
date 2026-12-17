@@ -10,12 +10,15 @@ Existing Codecov uploads and quality gates still run.
 
 Each row in [projects.tsv](projects.tsv) binds a public repository and its numeric
 ID to its SonarCloud organisation, project, default branch, workflow file and
-coverage artifact names. A trailing asterisk matches a non-empty suffix.
+coverage artefact names. A trailing asterisk matches a non-empty suffix.
 The build's run name records the PR number, target branch, base and tested
 merge. GitHub sometimes omits the PR link on forks. The reader checks both
 parents of that merge and requires the same run name on companion builds.
 The caller names the build workflow and pins this reusable workflow to a full
 commit. Keep the event filter and the project row in sync if the build moves.
+When the reader changes, commit it first. Then update the 3 reader references
+in the workflow to that reviewed commit. The reader test checks that all 3
+references resolve to the same source tree as the tested change.
 
 1. Keep automatic analysis enabled. Leave the repository variable
    `SONAR_CI_MODE` unset for verification. Check a successful default branch

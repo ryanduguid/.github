@@ -8,6 +8,7 @@ use std::{
     process::{Command, exit},
 };
 
+type Check<'a> = dyn FnMut(&[&str], &[(&str, &str)], &[(&str, Value)], bool) + 'a;
 fn main() {
     if let Some(name) = env::args()
         .next()
@@ -34,6 +35,10 @@ fn main() {
         io::stdout().write_all(&reply).unwrap();
         return;
     }
+    run_tests();
+}
+
+fn run_tests() {
     let root = env::temp_dir().join(format!("coverage-cli-{}", std::process::id()));
     fs::create_dir(&root).unwrap();
     // Windows searches the executable's own directory before System32.
@@ -45,75 +50,106 @@ fn main() {
     }
     let sha = "a".repeat(40);
     let mut n = 0;
-    let mut check = |args: &[&str],
-                     vars: &[(&str, &str)],
-                     responses: &[(&str, Value)],
-                     ok: bool| {
-        n += 1;
-        let dir = root.join(n.to_string());
-        fs::create_dir(&dir).unwrap();
-        fs::write(dir.join("app.rs"), "fn main() {}\n").unwrap();
-        fs::write(dir.join("sonar-coverage.xml"),r#"<coverage version="1"><file path="app.rs"><lineToCover lineNumber="1" covered="true"/></file></coverage>"#).unwrap();
-        if args.last() == Some(&"bad.xml") {
-            fs::write(dir.join("bad.zip"), "invalid").unwrap();
-        }
-        if args[0] == "verify" && vars.contains(&("MODE", "live")) && vars.contains(&("PR", "")) {
-            fs::write(dir.join("sonar-coverage.xml"), "<coverage version=\"1\"/>").unwrap();
-        }
-        if args[0] == "report" {
-            let zip = fs::File::create(dir.join("test.zip")).unwrap();
-            let mut writer = zip::ZipWriter::new(zip);
-            writer
-                .start_file("line.lcov", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            writeln!(writer, "SF:app.rs\nDA:1,1\nend_of_record").unwrap();
-            writer
-                .start_file("coverage.xml", zip::write::SimpleFileOptions::default())
-                .unwrap();
-            write!(writer,r#"<coverage><source>.</source><class filename="app.rs"><line number="1" hits="1" condition-coverage="50% (1/2)"/></class></coverage>"#).unwrap();
-            writer.finish().unwrap();
-        }
-        for (i, (cmd, data)) in responses.iter().enumerate() {
-            fs::write(dir.join(format!("call{i}")), cmd).unwrap();
-            let bytes = data
-                .as_str()
-                .map(str::to_owned)
-                .unwrap_or_else(|| data.to_string());
-            fs::write(dir.join(format!("reply{i}")), bytes).unwrap();
-        }
-        let output = Command::new(&reader)
-            .env("HTTPS_PROXY", "http://127.0.0.1:1")
-            .env_remove("GH_TOKEN")
-            .env_remove("GITHUB_TOKEN")
-            .current_dir(&dir)
-            .args(args)
-            .env("PATH", &root)
-            .env("MODE", "verify")
-            .env("GITHUB_REPOSITORY", "ryanduguid/.github")
-            .env("GITHUB_EVENT_NAME", "workflow_run")
-            .env("RUN_ID", "5")
-            .env("SHA", &sha)
-            .env("PR", "")
-            .env("BASE", "main")
-            .env("COMPARISON", &sha)
-            .env("TESTED", &sha)
-            .envs(vars.iter().copied())
-            .output()
+    let mut check =
+        |args: &[&str], vars: &[(&str, &str)], responses: &[(&str, Value)], ok: bool| {
+            n += 1;
+            let dir = root.join(n.to_string());
+            prepare(&dir, args, vars, responses);
+            execute(&dir, args, vars, responses.len(), ok, &reader);
+        };
+    targets(&mut check, &sha);
+    publication(&mut check, &sha);
+    invalid_inputs(&mut check, &sha);
+    archive(&mut check, &sha);
+    invalid_archives(&mut check, &sha);
+    companion_reports(&mut check, &sha);
+    grouped_reports(&mut check, &sha);
+    fs::remove_dir_all(root).unwrap();
+}
+
+fn prepare(
+    dir: &std::path::Path,
+    args: &[&str],
+    vars: &[(&str, &str)],
+    responses: &[(&str, Value)],
+) {
+    fs::create_dir(dir).unwrap();
+    fs::write(dir.join("app.rs"), "fn main() {}\n").unwrap();
+    fs::write(dir.join("sonar-coverage.xml"),r#"<coverage version="1"><file path="app.rs"><lineToCover lineNumber="1" covered="true"/></file></coverage>"#).unwrap();
+    if args.last() == Some(&"bad.xml") {
+        fs::write(dir.join("bad.zip"), "invalid").unwrap();
+    }
+    if args[0] == "verify" && vars.contains(&("MODE", "live")) && vars.contains(&("PR", "")) {
+        fs::write(dir.join("sonar-coverage.xml"), "<coverage version=\"1\"/>").unwrap();
+    }
+    if args[0] == "report" {
+        let zip = fs::File::create(dir.join("test.zip")).unwrap();
+        let mut writer = zip::ZipWriter::new(zip);
+        writer
+            .start_file("line.lcov", zip::write::SimpleFileOptions::default())
             .unwrap();
-        assert_eq!(
-            output.status.success(),
-            ok,
-            "case {n} {args:?}: {}",
+        writeln!(writer, "SF:app.rs\nDA:1,1\nend_of_record").unwrap();
+        writer
+            .start_file("coverage.xml", zip::write::SimpleFileOptions::default())
+            .unwrap();
+        write!(writer,r#"<coverage><source>.</source><class filename="app.rs"><line number="1" hits="1" condition-coverage="50% (1/2)"/></class></coverage>"#).unwrap();
+        writer.finish().unwrap();
+    }
+    for (i, (cmd, data)) in responses.iter().enumerate() {
+        fs::write(dir.join(format!("call{i}")), cmd).unwrap();
+        let bytes = data
+            .as_str()
+            .map(str::to_owned)
+            .unwrap_or_else(|| data.to_string());
+        fs::write(dir.join(format!("reply{i}")), bytes).unwrap();
+    }
+}
+
+fn execute(
+    dir: &std::path::Path,
+    args: &[&str],
+    vars: &[(&str, &str)],
+    responses: usize,
+    ok: bool,
+    reader: &std::path::Path,
+) {
+    let sha = "a".repeat(40);
+    let n = dir.display();
+    let output = Command::new(reader)
+        .env("HTTPS_PROXY", "http://127.0.0.1:1")
+        .env_remove("GH_TOKEN")
+        .env_remove("GITHUB_TOKEN")
+        .current_dir(dir)
+        .args(args)
+        .env("PATH", reader.parent().unwrap())
+        .env("MODE", "verify")
+        .env("GITHUB_REPOSITORY", "ryanduguid/.github")
+        .env("GITHUB_EVENT_NAME", "workflow_run")
+        .env("RUN_ID", "5")
+        .env("SHA", &sha)
+        .env("PR", "")
+        .env("BASE", "main")
+        .env("COMPARISON", &sha)
+        .env("TESTED", &sha)
+        .envs(vars.iter().copied())
+        .output()
+        .unwrap();
+    assert_eq!(
+        output.status.success(),
+        ok,
+        "case {n} {args:?}: {}",
+        String::from_utf8_lossy(&output.stderr)
+    );
+    for i in 0..responses {
+        assert!(
+            dir.join(format!("done{i}")).exists(),
+            "case {n} missing response {i}: {}",
             String::from_utf8_lossy(&output.stderr)
         );
-        for i in 0..responses.len() {
-            assert!(
-                dir.join(format!("done{i}")).exists(),
-                "case {n} missing response {i}: {}",
-                String::from_utf8_lossy(&output.stderr)
-            );
-        }
-    };
+    }
+}
+
+fn targets(check: &mut Check<'_>, sha: &str) {
     let repo = json!({"id":1352502182,"full_name":"ryanduguid/.github","private":false});
     let run = json!({"id":5,"repository":repo,"head_repository":repo,"head_sha":sha,"head_branch":"main","event":"push","conclusion":"success","path":".github/workflows/drift-tool.yml"});
     let main = json!({"commit":{"sha":sha}});
@@ -134,35 +170,6 @@ fn main() {
         &[(target, pr_run), ("head=fork:topic", open)],
         true,
     );
-    for is_pr in [false, true] {
-        let mut vars = vec![("MODE", "live")];
-        let mut replies = Vec::new();
-        let prefix = if is_pr {
-            vars.extend([("PR", "7"), ("COMPARISON", sha.as_str())]);
-            replies.push(("diff", json!("+++ b/app.rs\n@@ -0,0 +1 @@\n+line\n")));
-            replies.push((
-                "project_pull_requests/list",
-                json!({"pullRequests":[{"key":"7","commit":{"sha":sha}}]}),
-            ));
-            "new_"
-        } else {
-            replies.push((
-                "project_analyses/search",
-                json!({"analyses":[{"revision":sha}]}),
-            ));
-            ""
-        };
-        let metrics = json!([{"metric":format!("{prefix}lines_to_cover"),"value":"2"},{"metric":format!("{prefix}coverage"),"periods":[{"value":"50"}]}]);
-        replies.push((
-            "component?",
-            json!({"component":{"key":"ryanduguid_.github","measures":metrics}}),
-        ));
-        replies.push((
-            "component_tree?",
-            json!({"components":[{"path":"app.rs","measures":metrics}]}),
-        ));
-        check(&["verify"], &vars, &replies, true);
-    }
     check(
         &["target"],
         &[],
@@ -192,6 +199,41 @@ fn main() {
         ],
         false,
     );
+}
+
+fn publication(check: &mut Check<'_>, sha: &str) {
+    for is_pr in [false, true] {
+        let mut vars = vec![("MODE", "live")];
+        let mut replies = Vec::new();
+        let prefix = if is_pr {
+            vars.extend([("PR", "7"), ("COMPARISON", sha)]);
+            replies.push(("diff", json!("+++ b/app.rs\n@@ -0,0 +1 @@\n+line\n")));
+            replies.push((
+                "project_pull_requests/list",
+                json!({"pullRequests":[{"key":"7","commit":{"sha":sha}}]}),
+            ));
+            "new_"
+        } else {
+            replies.push((
+                "project_analyses/search",
+                json!({"analyses":[{"revision":sha}]}),
+            ));
+            ""
+        };
+        let metrics = json!([{"metric":format!("{prefix}lines_to_cover"),"value":"2"},{"metric":format!("{prefix}coverage"),"periods":[{"value":"50"}]}]);
+        replies.push((
+            "component?",
+            json!({"component":{"key":"ryanduguid_.github","measures":metrics}}),
+        ));
+        replies.push((
+            "component_tree?",
+            json!({"components":[{"path":"app.rs","measures":metrics}]}),
+        ));
+        check(&["verify"], &vars, &replies, true);
+    }
+}
+
+fn invalid_inputs(check: &mut Check<'_>, sha: &str) {
     check(&["verify"], &[], &[], true);
     check(
         &["verify"],
@@ -209,7 +251,7 @@ fn main() {
     );
     check(
         &["verify"],
-        &[("PR", "7"), ("COMPARISON", &sha)],
+        &[("PR", "7"), ("COMPARISON", sha)],
         &[("diff", json!("+++ b/app.rs\n@@ -0,0 +1 @@\n+text\n"))],
         true,
     );
@@ -224,13 +266,14 @@ fn main() {
     check(&["verify"], &[("MODE", "live"), ("PR", "")], &[], false);
     check(&["report", ".", ".", "bad.xml"], &[], &[], false);
     check(&["fetch"], &[("SHA", "bad")], &[], false);
+}
 
+fn archive(check: &mut Check<'_>, sha: &str) {
+    let repo = json!({"id":1352502182,"full_name":"ryanduguid/.github","private":false});
     let art = json!({"id":22,"name":"coverage-drift","size_in_bytes":3,"digest":"sha256:test","expired":false,"workflow_run":{"id":5,"head_sha":sha,"repository_id":repo["id"]}});
     let list = |a: Value| json!({"total_count":1,"artifacts":[a]});
     let artifacts = "actions/runs/5/artifacts";
     let zip = "actions/artifacts/22/zip";
-    let empty = json!({"total_count":0,"artifacts":[]});
-    let other = json!({"name":"test-logs"});
     let companion = json!({"workflow_runs":[{"id":6,"status":"completed","conclusion":"success","head_branch":"main","event":"push","head_sha":sha,
         "repository":repo,"path":".github/workflows/sonar-reader.yml"}]});
     let mut extra = art.clone();
@@ -250,6 +293,15 @@ fn main() {
         ],
         true,
     );
+}
+
+fn invalid_archives(check: &mut Check<'_>, sha: &str) {
+    let repo = json!({"id":1352502182,"full_name":"ryanduguid/.github","private":false});
+    let art = json!({"id":22,"name":"coverage-drift","size_in_bytes":3,"digest":"sha256:test","expired":false,"workflow_run":{"id":5,"head_sha":sha,"repository_id":repo["id"]}});
+    let list = |a: Value| json!({"total_count":1,"artifacts":[a]});
+    let artifacts = "actions/runs/5/artifacts";
+    let zip = "actions/artifacts/22/zip";
+    let other = json!({"name":"test-logs"});
     check(&["fetch"], &[], &[(artifacts, list(other))], false);
     check(
         &["fetch"],
@@ -276,6 +328,13 @@ fn main() {
     let mut invalid = art;
     invalid["expired"] = json!(true);
     check(&["fetch"], &[], &[(artifacts, list(invalid))], false);
+}
+
+fn companion_reports(check: &mut Check<'_>, sha: &str) {
+    let repo = json!({"id":1352502182,"full_name":"ryanduguid/.github","private":false});
+    let list = |a: Value| json!({"total_count":1,"artifacts":[a]});
+    let artifacts = "actions/runs/5/artifacts";
+    let empty = json!({"total_count":0,"artifacts":[]});
     for (owner, workflow) in [
         ("ryanduguid/australian-accounting", "boundaries.yml"),
         ("yungSNAT/Puritanical", "test.yml"),
@@ -311,6 +370,10 @@ fn main() {
         }
         check(&["fetch"], &[("PR", pr)], &calls, pr == "7");
     }
+}
+
+fn grouped_reports(check: &mut Check<'_>, sha: &str) {
+    let empty = json!({"total_count":0,"artifacts":[]});
     let owner = [("GITHUB_REPOSITORY", "ryanduguid/australian-accounting")];
     let repo_id = 1341781147;
     let batch = |run: u64, names: &[&str]| {
@@ -354,5 +417,4 @@ fn main() {
     ));
     calls.push(("calculators-npm.yml", json!({"workflow_runs":[]})));
     check(&["fetch"], &owner, &calls, true);
-    fs::remove_dir_all(root).unwrap();
 }
