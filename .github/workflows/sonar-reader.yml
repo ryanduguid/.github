@@ -35,6 +35,10 @@ jobs:
           mapfile -t pins < <(sed -nE 's/^ +ref: ([0-9a-f]{40})$/\1/p' .github/workflows/import-coverage.yml)
           [[ ${#pins[@]} == 3 ]]
           for pin in "${pins[@]}"; do
+            # Squash merges can leave the immutable reader outside main's history.
+            if ! git cat-file -e "$pin^{commit}" 2>/dev/null; then
+              git fetch --depth=1 --no-tags --no-recurse-submodules https://github.com/ryanduguid/.github.git "$pin"
+            fi
             [[ "$(git rev-parse "$pin:tools/sonar")" == "$(git rev-parse HEAD:tools/sonar)" ]]
           done
       - name: Install the pinned toolchain
