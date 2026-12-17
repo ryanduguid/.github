@@ -1,17 +1,6 @@
 name: Import measured coverage
 
 on:
-  workflow_run: # zizmor: ignore[dangerous-triggers] Only the trusted reader processes reports. No pull request code runs here.
-    workflows: ["drift tool"]
-    types: [completed]
-  schedule:
-    - cron: '7 2 * * *'
-  workflow_dispatch:
-    inputs:
-      run_id:
-        description: Successful coverage build run ID
-        required: true
-        type: string
   workflow_call:
     inputs:
       run_id:
@@ -22,7 +11,7 @@ permissions: {}
 
 env:
   MODE: ${{ vars.SONAR_CI_MODE || 'verify' }}
-  RUN_ID: ${{ inputs.run_id || format('{0}', github.event.workflow_run.id) }}
+  RUN_ID: ${{ inputs.run_id }}
   CARGO_PROFILE_DEV_DEBUG: '0'
   CARGO_INCREMENTAL: '0'
 
@@ -41,7 +30,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: aea1604d6e2cedc7ab301d852129687814196220
+          ref: 7e1623ef1c3eddabbd07d93e76d54754fde6e9d8
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -77,7 +66,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: aea1604d6e2cedc7ab301d852129687814196220
+          ref: 7e1623ef1c3eddabbd07d93e76d54754fde6e9d8
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -212,7 +201,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: aea1604d6e2cedc7ab301d852129687814196220
+          ref: 7e1623ef1c3eddabbd07d93e76d54754fde6e9d8
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
