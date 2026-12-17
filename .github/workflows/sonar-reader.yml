@@ -32,7 +32,7 @@ jobs:
         working-directory: .
         run: |
           set -euo pipefail
-          mapfile -t pins < <(sed -nE 's/^ +ref: ([0-9a-f]{40})$/\1/p' .github/workflows/sonar-analysis.yml)
+          mapfile -t pins < <(sed -nE 's/^ +ref: ([0-9a-f]{40})$/\1/p' .github/workflows/import-coverage.yml)
           [[ ${#pins[@]} == 3 ]]
           for pin in "${pins[@]}"; do
             [[ "$(git rev-parse "$pin:tools/sonar")" == "$(git rev-parse HEAD:tools/sonar)" ]]
