@@ -26,7 +26,9 @@ body:
     id: what-happened
     attributes:
       label: What happened
-      description: The actual result. Paste the exact error text or the wrong output.
+      description: >
+        Show the error or incorrect result from the fabricated example.
+        Remove private paths, names and identifiers from the output.
       render: text
     validations:
       required: true
@@ -46,8 +48,12 @@ body:
     attributes:
       label: Reproduction
       description: >
-        The exact command or steps, plus the smallest fabricated input that
-        still shows the problem. Attach the fabricated input file if it helps.
+        Give the steps or command and the smallest fabricated input that
+        shows the problem. For an export, include the report name, period,
+        file format and relevant settings such as cash or accrual basis and
+        tracking. Keep any grouping, blank cells and credit signs needed
+        to reproduce it. If attaching an example, build a new file from
+        scratch with fictional values.
       render: shell
     validations:
       required: true
