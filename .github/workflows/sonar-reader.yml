@@ -26,6 +26,17 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           persist-credentials: false
+          fetch-depth: 0
+      - name: Check that every reader pin matches this source tree
+        shell: bash
+        working-directory: .
+        run: |
+          set -euo pipefail
+          mapfile -t pins < <(sed -nE 's/^ +ref: ([0-9a-f]{40})$/\1/p' .github/workflows/sonar-analysis.yml)
+          [[ ${#pins[@]} == 3 ]]
+          for pin in "${pins[@]}"; do
+            [[ "$(git rev-parse "$pin:tools/sonar")" == "$(git rev-parse HEAD:tools/sonar)" ]]
+          done
       - name: Install the pinned toolchain
         run: rustup toolchain install
       - uses: taiki-e/install-action@796b71f44efba433c90f3fb578eeb2fc2e0c364c # v2.91.2

@@ -37,18 +37,11 @@ jobs:
     permissions:
       contents: read
     steps:
-      - name: Identify the reusable workflow commit
-        id: version
-        env:
-          DEFINITION: ${{ toJSON(job) }}
-        run: |
-          ref=$(jq -er 'select(.workflow_repository == "ryanduguid/.github" and .workflow_file_path == ".github/workflows/sonar-analysis.yml") | .workflow_sha | select(test("^[a-f0-9]{40}$"))' <<< "$DEFINITION")
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - name: Check out only the pinned report reader
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: ${{ steps.version.outputs.ref }}
+          ref: aea1604d6e2cedc7ab301d852129687814196220
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -72,7 +65,6 @@ jobs:
       contents: read
       pull-requests: read
     outputs:
-      reader: ${{ steps.version.outputs.ref }}
       sha: ${{ steps.target.outputs.sha }}
       pr: ${{ steps.target.outputs.pr }}
       key: ${{ steps.target.outputs.key }}
@@ -81,18 +73,11 @@ jobs:
       digest: ${{ steps.seal.outputs.digest }}
       package: ${{ steps.bundle.outputs.artifact-id }}
     steps:
-      - name: Identify the reusable workflow commit
-        id: version
-        env:
-          DEFINITION: ${{ toJSON(job) }}
-        run: |
-          ref=$(jq -er 'select(.workflow_repository == "ryanduguid/.github" and .workflow_file_path == ".github/workflows/sonar-analysis.yml") | .workflow_sha | select(test("^[a-f0-9]{40}$"))' <<< "$DEFINITION")
-          echo "ref=$ref" >> "$GITHUB_OUTPUT"
       - name: Check out only the pinned report reader
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: ${{ steps.version.outputs.ref }}
+          ref: aea1604d6e2cedc7ab301d852129687814196220
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -227,7 +212,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: ${{ needs.prepare.outputs.reader }}
+          ref: aea1604d6e2cedc7ab301d852129687814196220
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
