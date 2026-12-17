@@ -1,6 +1,6 @@
 # SonarCloud coverage
 
-The [shared workflow](../../.github/workflows/sonar-analysis.yml) checks coverage
+The [shared workflow](../../.github/workflows/import-coverage.yml) checks coverage
 from successful GitHub Actions builds. The build runs the tests and publishes
 LCOV or Cobertura. The reader merges measured lines and branches, checks their
 paths against the Git revision and writes SonarCloud generic coverage XML.
