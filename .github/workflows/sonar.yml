@@ -23,6 +23,6 @@ jobs:
       contents: read
       pull-requests: read
       id-token: write
-    uses: ryanduguid/.github/.github/workflows/sonar-analysis.yml@e6a9ba8255d2052ebb94c9ca6d395d56e68cae62
+    uses: ryanduguid/.github/.github/workflows/import-coverage.yml@de8028efcde7c93f2ae6c952c5477d6a75d9bd3a
     with:
       run_id: ${{ inputs.run_id || format('{0}', github.event.workflow_run.id) }}
