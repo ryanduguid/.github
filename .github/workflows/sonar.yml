@@ -1,0 +1,28 @@
+name: SonarCloud coverage
+
+on:
+  workflow_run: # zizmor: ignore[dangerous-triggers] Only the trusted reader processes reports. No pull request code runs here.
+    workflows: ["drift tool"]
+    types: [completed]
+  schedule:
+    - cron: '7 2 * * *'
+  workflow_dispatch:
+    inputs:
+      run_id:
+        description: Successful coverage build run ID
+        required: true
+        type: string
+
+permissions: {}
+
+jobs:
+  coverage:
+    if: github.repository == 'ryanduguid/.github' && github.ref == 'refs/heads/main'
+    permissions:
+      actions: read
+      contents: read
+      pull-requests: read
+      id-token: write
+    uses: ryanduguid/.github/.github/workflows/sonar-analysis.yml@e6a9ba8255d2052ebb94c9ca6d395d56e68cae62
+    with:
+      run_id: ${{ inputs.run_id || format('{0}', github.event.workflow_run.id) }}
