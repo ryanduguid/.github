@@ -149,11 +149,7 @@ fn execute(
     }
 }
 
-fn targets(check: &mut Check<'_>, sha: &str) {
-    let repo = json!({"id":1352502182,"full_name":"ryanduguid/.github","private":false});
-    let run = json!({"id":5,"repository":repo,"head_repository":repo,"head_sha":sha,"head_branch":"main","event":"push","conclusion":"success","path":".github/workflows/drift-tool.yml"});
-    let main = json!({"commit":{"sha":sha}});
-    let stale = json!({"commit":{"sha":"b".repeat(40)}});
+fn fork_target(check: &mut Check<'_>, sha: &str, repo: &Value, run: &Value) {
     let target = "actions/runs/5";
     let fork = json!({"id":10,"owner":{"login":"fork"}});
     let mut pr_run = run.clone();
@@ -170,6 +166,15 @@ fn targets(check: &mut Check<'_>, sha: &str) {
         &[(target, pr_run), ("head=fork:topic", open)],
         true,
     );
+}
+
+fn targets(check: &mut Check<'_>, sha: &str) {
+    let repo = json!({"id":1352502182,"full_name":"ryanduguid/.github","private":false});
+    let run = json!({"id":5,"repository":repo,"head_repository":repo,"head_sha":sha,"head_branch":"main","event":"push","conclusion":"success","path":".github/workflows/drift-tool.yml"});
+    let main = json!({"commit":{"sha":sha}});
+    let stale = json!({"commit":{"sha":"b".repeat(40)}});
+    let target = "actions/runs/5";
+    fork_target(check, sha, &repo, &run);
     check(
         &["target"],
         &[],

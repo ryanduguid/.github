@@ -85,16 +85,16 @@ fn fork_run() -> (Value, Value) {
     (run, pr)
 }
 
+fn select(r: &Value, rows: Value, replay: bool) -> Result<Option<String>> {
+    project().select(r, 9, replay, |path| {
+        assert!(path.contains("head=contributor:feature/one&"));
+        Ok(rows.clone())
+    })
+}
+
 #[test]
 fn forks_require_one_matching_head_and_a_trusted_base() -> Result<()> {
-    let p = project();
     let (mut run, mut pr) = fork_run();
-    let select = |r: &Value, rows: Value, replay| {
-        p.select(r, 9, replay, |path| {
-            assert!(path.contains("head=contributor:feature/one&"));
-            Ok(rows.clone())
-        })
-    };
     assert!(select(&run, json!([pr]), false).is_err());
     run["display_title"] = json!("older build");
     assert!(select(&run, json!([pr]), false).is_err());
