@@ -67,11 +67,11 @@ jobs:
           yungSNAT/HadesHelm Scorecard
           yungSNAT/Alcuin Scorecard
           yungSNAT/ApollinaireASCII Scorecard
-          yungSNAT/GrievousGreps Scorecard
+          yungSNAT/BigSister Scorecard
           yungSNAT/Laconic Scorecard
-          yungSNAT/PascalsLetter Scorecard
           yungSNAT/PlutarchPages Scorecard
           yungSNAT/Puritanical Scorecard
+          yungSNAT/reformed-agent Scorecard
           NanoNets/Graft openssf%20scorecard
           ryanduguid/.github Scorecard
           ryanduguid/DrDebits Scorecard
@@ -83,7 +83,6 @@ jobs:
           ryanduguid/au-accounting-hotkeys Scorecard
           ryanduguid/australian-accounting Scorecard
           ryanduguid/australian-accounting-skills Scorecard
-          ryanduguid/github-agent-skills Scorecard
           ryanduguid/homebrew-tap Scorecard
           ryanduguid/release-policy Scorecard
           ryanduguid/ryanduguid.github.io Scorecard
@@ -92,7 +91,7 @@ jobs:
             echo "::error::No repository has a Scorecard score"
             status=1
           fi
-          rm -f EquityBot/alcuin.svg ryanduguid/au-tax-legislation-corpus.svg ryanduguid/llm-tax-guardrails.svg
+          rm -f EquityBot/alcuin.svg EquityBot/GrievousGreps.svg yungSNAT/GrievousGreps.svg EquityBot/PascalsLetter.svg yungSNAT/PascalsLetter.svg ryanduguid/au-tax-legislation-corpus.svg ryanduguid/github-agent-skills.svg ryanduguid/llm-tax-guardrails.svg
           git add -A
           if git rev-parse -q --verify FETCH_HEAD >/dev/null && git diff --cached --quiet FETCH_HEAD; then
             echo "Badges unchanged."
