@@ -2,7 +2,7 @@
 //! repository sets: the labels the issue forms apply, a Dependabot entry for each
 //! ecosystem in the tree, the attribution caller's pin, the commit-msg hook, the
 //! required attribution check, declared binaries, immutable releases, push protection and
-//! the default branch's ruleset. It sends GET requests only,
+//! the default branch's deletion and force push blocks. It sends GET requests only,
 //! except under `--apply --open-prs`, which [`apply`] confines to a branch, a file and a draft
 //! pull request.
 
@@ -324,7 +324,8 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
         api,
         &format!("repos/{owner}/{name}/rules/branches/{branch}?per_page=100"),
     );
-    let required = required_status(api, owner, &name, &branch, &rules);
+    let protection = protection(api, owner, &name, &branch);
+    let required = required_status(protection.as_ref(), &rules);
     RepoReport {
         items: [
             labels,
@@ -335,7 +336,7 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
             declared_binaries,
             immutable_status(api, owner, &name),
             push_protection_status(api, owner, &name),
-            ruleset_status(&rules),
+            ruleset_status(&rules, protection.as_ref()),
         ],
         name,
     }
@@ -374,23 +375,44 @@ fn push_protection_status(api: &dyn Api, owner: &str, name: &str) -> Status {
     }
 }
 
-/// The rules an active ruleset must apply to each default branch, with their names.
-const RULESET_RULES: [(&str, &str); 2] =
-    [("deletion", "deletion"), ("non_fast_forward", "force push")];
+/// The actions each default branch must block: the ruleset rule type that blocks one,
+/// the classic protection flag that blocks it when `enabled` is false, and its name.
+const RULESET_RULES: [(&str, &str, &str); 2] = [
+    ("deletion", "allow_deletions", "deletion"),
+    ("non_fast_forward", "allow_force_pushes", "force push"),
+];
 
-/// Whether active rulesets block deletion of, and force pushes to, the default branch.
-fn ruleset_status(rules: &Result<Vec<Value>, String>) -> Status {
-    let rules = match rules {
-        Ok(rules) => rules,
-        Err(error) => return unknown(error),
-    };
-    verdict(
-        RULESET_RULES
-            .iter()
-            .filter(|(kind, _)| !rules.iter().any(|rule| rule["type"] == *kind))
-            .map(|(_, what)| format!("{what} not blocked"))
-            .collect(),
-    )
+/// Whether active rulesets or classic branch protection block deletion of, and force
+/// pushes to, the default branch. An action is reported as not blocked only when both
+/// sources were read; otherwise it is unknown.
+fn ruleset_status(rules: &Result<Vec<Value>, String>, protection: Option<&Protection>) -> Status {
+    let mut problems = Vec::new();
+    let mut reason = None;
+    for (kind, flag, what) in RULESET_RULES {
+        let by_ruleset = rules
+            .as_ref()
+            .map(|rules| rules.iter().any(|rule| rule["type"] == kind))
+            .map_err(String::as_str);
+        let by_classic = match protection {
+            Some(Protection::Unprotected) => Ok(false),
+            Some(Protection::Admin(body)) => Ok(body[flag]["enabled"] == false),
+            Some(Protection::Public(_)) => Err("classic protection flags need admin read"),
+            None => Err("branch protection not readable with this token"),
+        };
+        match (by_ruleset, by_classic) {
+            (Ok(true), _) | (_, Ok(true)) => {}
+            (Ok(false), Ok(false)) => problems.push(format!("{what} not blocked")),
+            (Err(error), _) | (_, Err(error)) => {
+                reason.get_or_insert(error);
+            }
+        }
+    }
+    // Readability is per source, so an unread source leaves no action reported as not
+    // blocked.
+    match reason {
+        Some(reason) => unknown(reason),
+        None => verdict(problems),
+    }
 }
 
 fn label_status(standard: &[Label], found: &[Value]) -> Status {
@@ -585,43 +607,55 @@ fn read_json(api: &dyn Api, path: &str) -> Option<(u16, Value)> {
     Some((response.status, json(&response.body, path).ok()?))
 }
 
-/// The contexts the default branch's protection requires, or `None` when no answer
-/// can be read. The protection endpoint needs admin read; the public branch answer
-/// carries the same contexts without it.
-fn protection_contexts(
-    api: &dyn Api,
-    owner: &str,
-    name: &str,
-    branch: &str,
-) -> Option<Vec<String>> {
+/// The default branch's classic protection, as far as the token can read it.
+enum Protection {
+    Unprotected,
+    /// The protection endpoint's answer, which needs admin read.
+    Admin(Value),
+    /// The public branch answer's `protection` object: the required checks without the
+    /// deletion and force push flags.
+    Public(Value),
+}
+
+/// The default branch's classic protection, or `None` when no answer can be read. The
+/// protection endpoint needs admin read; the public branch answer stands in for it.
+fn protection(api: &dyn Api, owner: &str, name: &str, branch: &str) -> Option<Protection> {
     let base = format!("repos/{owner}/{name}/branches/{branch}");
     match read_json(api, &format!("{base}/protection")) {
-        Some((200, protection)) => {
-            let checks = protection["required_status_checks"]["contexts"].as_array();
-            return Some(checks.into_iter().flatten().map(text).collect());
+        Some((200, body)) => return Some(Protection::Admin(body)),
+        Some((404, body)) if body["message"] == "Branch not protected" => {
+            return Some(Protection::Unprotected);
         }
-        Some((404, body)) if body["message"] == "Branch not protected" => return Some(Vec::new()),
         _ => {}
     }
     match read_json(api, &base)? {
-        (200, body) if body["protected"] == false => Some(Vec::new()),
-        (200, body) => body["protection"]["required_status_checks"]["contexts"]
+        (200, body) if body["protected"] == false && body["protection"]["enabled"] != true => {
+            Some(Protection::Unprotected)
+        }
+        (200, mut body) => Some(Protection::Public(body["protection"].take())),
+        _ => None,
+    }
+}
+
+/// The contexts the default branch's protection requires, or `None` when they cannot
+/// be read.
+fn protection_contexts(protection: Option<&Protection>) -> Option<Vec<String>> {
+    match protection? {
+        Protection::Unprotected => Some(Vec::new()),
+        Protection::Admin(body) => {
+            let checks = body["required_status_checks"]["contexts"].as_array();
+            Some(checks.into_iter().flatten().map(text).collect())
+        }
+        Protection::Public(body) => body["required_status_checks"]["contexts"]
             .as_array()
             .map(|checks| checks.iter().map(text).collect()),
-        _ => None,
     }
 }
 
 /// Whether the default branch requires the attribution check, from its rulesets and
 /// its branch protection. A check neither source shows, when either cannot be read,
 /// is reported as not readable rather than not required.
-fn required_status(
-    api: &dyn Api,
-    owner: &str,
-    name: &str,
-    branch: &str,
-    rules: &Result<Vec<Value>, String>,
-) -> Status {
+fn required_status(protection: Option<&Protection>, rules: &Result<Vec<Value>, String>) -> Status {
     let mut contexts = BTreeSet::new();
     let mut readable = true;
     match rules {
@@ -638,7 +672,7 @@ fn required_status(
         }
         Err(_) => readable = false,
     }
-    match protection_contexts(api, owner, name, branch) {
+    match protection_contexts(protection) {
         Some(found) => contexts.extend(found),
         None => readable = false,
     }

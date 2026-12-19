@@ -875,3 +875,149 @@ fn branch_ruleset_reads_covered_uncovered_absent_and_denied() {
         assert_eq!(tidy.items[8], expected, "{status} {body}");
     }
 }
+
+/// The branch ruleset item for `tidy` given its ruleset, protection and (when given)
+/// public branch answers.
+fn blocks(rules: (u16, Value), protection: (u16, Value), branch: Option<(u16, Value)>) -> Status {
+    let mut api = FakeApi::load("clean");
+    let base = "repos/fixture-owner/tidy";
+    api.set(
+        &format!("{base}/rules/branches/trunk?per_page=100"),
+        rules.0,
+        &rules.1,
+    );
+    api.set(
+        &format!("{base}/branches/trunk/protection"),
+        protection.0,
+        &protection.1,
+    );
+    if let Some((status, body)) = branch {
+        api.set(&format!("{base}/branches/trunk"), status, &body);
+    }
+    let report = build(&api, OWNER).expect("report");
+    let tidy = report
+        .repositories
+        .into_iter()
+        .find(|repo| repo.name == "tidy");
+    tidy.expect("tidy").items[8].clone()
+}
+
+type BlocksCase = ((u16, Value), (u16, Value), Option<(u16, Value)>, Status);
+
+fn assert_blocks(cases: Vec<BlocksCase>) {
+    for (rules, protection, branch, expected) in cases {
+        let label = format!("{rules:?} {protection:?} {branch:?}");
+        assert_eq!(blocks(rules, protection, branch), expected, "{label}");
+    }
+}
+
+fn no_rules() -> (u16, Value) {
+    (200, json!([]))
+}
+
+fn deletion_rule() -> (u16, Value) {
+    (200, json!([{ "type": "deletion" }]))
+}
+
+fn rules_denied() -> (u16, Value) {
+    (403, json!({ "message": "Forbidden" }))
+}
+
+/// The protection endpoint's answer with the deletion and force push flags.
+fn classic(deletions: bool, force: bool) -> (u16, Value) {
+    let flags = json!({
+        "allow_deletions": { "enabled": deletions },
+        "allow_force_pushes": { "enabled": force },
+    });
+    (200, flags)
+}
+
+fn protection_denied() -> (u16, Value) {
+    message(403, "Resource not accessible by integration")
+}
+
+fn both_allowed() -> Status {
+    drift("deletion not blocked; force push not blocked")
+}
+
+/// Each action counts as blocked when a ruleset or classic protection blocks it, and
+/// as not blocked only when both sources were read and neither blocks it.
+#[test]
+fn branch_ruleset_counts_rulesets_and_classic_protection() {
+    let both = json!([{ "type": "deletion" }, { "type": "non_fast_forward" }]);
+    let not_protected = message(404, "Branch not protected");
+    let force = drift("force push not blocked");
+    assert_blocks(vec![
+        // Ruleset only.
+        ((200, both), not_protected.clone(), None, ok()),
+        // Classic only.
+        (no_rules(), classic(false, false), None, ok()),
+        (rules_denied(), classic(false, false), None, ok()),
+        // Mixed.
+        (deletion_rule(), classic(true, false), None, ok()),
+        (deletion_rule(), classic(true, true), None, force.clone()),
+        (no_rules(), classic(false, true), None, force),
+        (no_rules(), classic(true, true), None, both_allowed()),
+        (no_rules(), (200, json!({})), None, both_allowed()),
+        // Unprotected.
+        (no_rules(), not_protected, None, both_allowed()),
+        (
+            no_rules(),
+            protection_denied(),
+            Some((200, json!({ "protected": false }))),
+            both_allowed(),
+        ),
+    ]);
+}
+
+/// A protected branch whose classic flags cannot be read, or rules that cannot be read,
+/// leave an action that is not otherwise blocked unknown: never ok or not blocked.
+#[test]
+fn branch_ruleset_is_unknown_when_a_source_is_unreadable() {
+    let both = json!([{ "type": "deletion" }, { "type": "non_fast_forward" }]);
+    let protected = || Some((200, json!({ "protected": true, "protection": {} })));
+    let enabled = json!({ "protected": false, "protection": { "enabled": true } });
+    let need_admin = unreadable("unknown: classic protection flags need admin read");
+    let rules_unread = unreadable(
+        "unknown: GET repos/fixture-owner/tidy/rules/branches/trunk?per_page=100: HTTP 403",
+    );
+    assert_blocks(vec![
+        ((200, both), protection_denied(), protected(), ok()),
+        (
+            no_rules(),
+            protection_denied(),
+            protected(),
+            need_admin.clone(),
+        ),
+        (
+            deletion_rule(),
+            protection_denied(),
+            protected(),
+            need_admin.clone(),
+        ),
+        (
+            no_rules(),
+            protection_denied(),
+            Some((200, enabled)),
+            need_admin,
+        ),
+        (
+            no_rules(),
+            protection_denied(),
+            Some(message(403, "Forbidden")),
+            unreadable("unknown: branch protection not readable with this token"),
+        ),
+        (
+            rules_denied(),
+            classic(false, true),
+            None,
+            rules_unread.clone(),
+        ),
+        (
+            rules_denied(),
+            message(404, "Branch not protected"),
+            None,
+            rules_unread,
+        ),
+    ]);
+}

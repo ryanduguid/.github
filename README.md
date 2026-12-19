@@ -97,7 +97,7 @@ repository sets:
 | Declared binaries | Every committed `.pdf`, raster image, `.xlsx` or `.docx` file is declared in a `BINARIES.md` manifest in its own folder. |
 | Immutable releases | Immutable releases are enabled (`GET /repos/{owner}/{repo}/immutable-releases`, `enabled`). |
 | Push protection | Secret scanning push protection is enabled (`security_and_analysis.secret_scanning_push_protection` in `GET /repos/{owner}/{repo}`). |
-| Branch ruleset | Active rulesets block deletion of, and force pushes to, the default branch (`deletion` and `non_fast_forward` in `GET /repos/{owner}/{repo}/rules/branches/{branch}`). |
+| Branch ruleset | Deletion of, and force pushes to, the default branch are each blocked by an active ruleset (`deletion` and `non_fast_forward` in `GET /repos/{owner}/{repo}/rules/branches/{branch}`) or by branch protection (`allow_deletions` and `allow_force_pushes` with `enabled: false` in `GET /repos/{owner}/{repo}/branches/{branch}/protection`). |
 
 ```sh
 cd tools/drift
@@ -170,6 +170,9 @@ repository admin, so under the job token both columns read 'unknown', never ok o
 drift. GitHub answers 401, 403 or 404 for immutable releases without that access, and
 the tool reports each as 'unknown: needs administration read'; a missing field is
 'unknown' too. 'unknown' is a JSON `unreadable` status and does not count as drift.
+The public branch answer lacks branch protection's deletion and force push flags, so
+under the job token a protected branch that rulesets do not fully cover reads
+'unknown: classic protection flags need admin read', never 'not blocked'.
 
 The repository that hosts the attribution policy can call it only locally, as
 `./.github/workflows/attribution-policy.yml`; its row reads 'ok: hosts the
