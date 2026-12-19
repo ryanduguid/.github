@@ -3,7 +3,12 @@
     "status": 200,
     "body": {
       "name": ".github",
-      "default_branch": "main"
+      "default_branch": "main",
+      "security_and_analysis": {
+        "secret_scanning_push_protection": {
+          "status": "enabled"
+        }
+      }
     }
   },
   "repos/fixture-owner/.github/git/trees/main?recursive=1": {
@@ -116,7 +121,14 @@
   },
   "repos/fixture-owner/.github/rules/branches/main?per_page=100": {
     "status": 200,
-    "body": []
+    "body": [
+      {
+        "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
+      }
+    ]
   },
   "repos/fixture-owner/.github/branches/main/protection": {
     "status": 200,
@@ -127,6 +139,13 @@
           "Attribution policy"
         ]
       }
+    }
+  },
+  "repos/fixture-owner/.github/immutable-releases": {
+    "status": 200,
+    "body": {
+      "enabled": true,
+      "enforced_by_owner": false
     }
   }
 }

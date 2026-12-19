@@ -95,6 +95,9 @@ repository sets:
 | Commit hook | `.githooks/commit-msg` is the same Git blob as this repository's. |
 | Required check | The default branch requires `Attribution policy`, through a ruleset or branch protection. |
 | Declared binaries | Every committed `.pdf`, raster image, `.xlsx` or `.docx` file is declared in a `BINARIES.md` manifest in its own folder. |
+| Immutable releases | Immutable releases are enabled (`GET /repos/{owner}/{repo}/immutable-releases`, `enabled`). |
+| Push protection | Secret scanning push protection is enabled (`security_and_analysis.secret_scanning_push_protection` in `GET /repos/{owner}/{repo}`). |
+| Branch ruleset | Active rulesets block deletion of, and force pushes to, the default branch (`deletion` and `non_fast_forward` in `GET /repos/{owner}/{repo}/rules/branches/{branch}`). |
 
 ```sh
 cd tools/drift
@@ -161,6 +164,12 @@ protection requires; an answer it cannot read shows as 'not readable with this
 token', never as 'not required'. A fine-grained token with read access to every
 repository's contents and administration would add the private repositories;
 the workflow would need it stored as a secret and passed as `GH_TOKEN`.
+
+Immutable releases need administration read and push protection is shown only to a
+repository admin, so under the job token both columns read 'unknown', never ok or
+drift. GitHub answers 401, 403 or 404 for immutable releases without that access, and
+the tool reports each as 'unknown: needs administration read'; a missing field is
+'unknown' too. 'unknown' is a JSON `unreadable` status and does not count as drift.
 
 The repository that hosts the attribution policy can call it only locally, as
 `./.github/workflows/attribution-policy.yml`; its row reads 'ok: hosts the

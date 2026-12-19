@@ -57,7 +57,7 @@ fn clean_repositories_report_no_drift_across_pages() {
     for repo in &report.repositories {
         assert_eq!(
             repo.items,
-            [ok(), ok(), ok(), ok(), ok(), ok()],
+            [ok(), ok(), ok(), ok(), ok(), ok(), ok(), ok(), ok()],
             "{}",
             repo.name
         );
@@ -66,10 +66,10 @@ fn clean_repositories_report_no_drift_across_pages() {
     assert_eq!(
         markdown(&report),
         "## Drift from fixture-owner/.github\n\n0 of 2 repositories drift from the standard.\n\n\
-         | Repository | Labels | Dependabot | Attribution caller | Commit hook | Required check | Declared binaries |\n\
-         | --- | --- | --- | --- | --- | --- | --- |\n\
-         | .github | ok | ok | ok | ok | ok | ok |\n\
-         | tidy | ok | ok | ok | ok | ok | ok |\n"
+         | Repository | Labels | Dependabot | Attribution caller | Commit hook | Required check | Declared binaries | Immutable releases | Push protection | Branch ruleset |\n\
+         | --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |\n\
+         | .github | ok | ok | ok | ok | ok | ok | ok | ok | ok |\n\
+         | tidy | ok | ok | ok | ok | ok | ok | ok | ok | ok |\n"
     );
 }
 
@@ -637,7 +637,7 @@ fn markdown_escapes_control_format_and_delimiter_characters() {
     let expected = "bad/BINARIES.md missing (a\\nb\\rc\\td\\u{7}e\\u{202e}f\\\\g\\|h\\`i\\*j\\_k\\[l\\]m\\<n\\>o\\~p.png)";
     assert_eq!(
         row,
-        format!("| tidy | ok | ok | ok | ok | ok | {expected} |")
+        format!("| tidy | ok | ok | ok | ok | ok | {expected} | ok | ok | ok |")
     );
     report.repositories[1].items[5] = Status::Accepted("ok|note*1&lrm;\nline2".to_owned());
     assert!(
@@ -762,4 +762,116 @@ fn duplicates_stale_and_multiple_unreadable_manifests() {
              GET repos/fixture-owner/tidy/git/blobs/{u2}: HTTP 404"
         ))
     );
+}
+
+/// `tidy` in the clean scenario after `path` (relative to the repository) answers
+/// `status` with `body`.
+fn tidy_answering(path: &str, status: u16, body: &Value) -> drift_report::RepoReport {
+    let mut api = FakeApi::load("clean");
+    api.set(&format!("repos/fixture-owner/tidy{path}"), status, body);
+    let report = build(&api, OWNER).expect("report");
+    let tidy = report
+        .repositories
+        .into_iter()
+        .find(|repo| repo.name == "tidy");
+    tidy.expect("tidy")
+}
+
+fn drift(detail: &str) -> Status {
+    Status::Drift(detail.to_owned())
+}
+
+/// Immutable releases pass only on `enabled: true` and drift only on `enabled: false`;
+/// a missing field or a refusal (including the 404 GitHub also gives a token without
+/// administration read) is unknown, which is not drift.
+#[test]
+fn immutable_releases_read_enabled_disabled_absent_and_denied() {
+    let path = "/immutable-releases";
+    let cases = [
+        (200, json!({ "enabled": true }), ok()),
+        (200, json!({ "enabled": false }), drift("disabled")),
+        (200, json!({}), unreadable("unknown: no enabled field")),
+        (
+            403,
+            json!({ "message": "Resource not accessible by integration" }),
+            unreadable("unknown: needs administration read"),
+        ),
+        (
+            404,
+            json!({ "message": "Not Found" }),
+            unreadable("unknown: needs administration read"),
+        ),
+    ];
+    for (status, body, expected) in cases {
+        let tidy = tidy_answering(path, status, &body);
+        assert_eq!(
+            tidy.drifts(),
+            matches!(expected, Status::Drift(_)),
+            "{body}"
+        );
+        assert_eq!(tidy.items[6], expected, "{status} {body}");
+    }
+}
+
+/// Push protection passes only on `enabled` and drifts only on `disabled`; without the
+/// admin-only `security_and_analysis` block, or when the repository cannot be read, it
+/// is unknown.
+#[test]
+fn push_protection_reads_enabled_disabled_absent_and_denied() {
+    let setting = |status: &str| json!({ "security_and_analysis": { "secret_scanning_push_protection": { "status": status } } });
+    let cases = [
+        (200, setting("enabled"), ok()),
+        (200, setting("disabled"), drift("disabled")),
+        (
+            200,
+            json!({ "name": "tidy" }),
+            unreadable("unknown: needs admin access"),
+        ),
+        (
+            403,
+            json!({ "message": "Forbidden" }),
+            unreadable("unknown: GET repos/fixture-owner/tidy: HTTP 403"),
+        ),
+    ];
+    for (status, body, expected) in cases {
+        let tidy = tidy_answering("", status, &body);
+        assert_eq!(
+            tidy.drifts(),
+            matches!(expected, Status::Drift(_)),
+            "{body}"
+        );
+        assert_eq!(tidy.items[7], expected, "{status} {body}");
+    }
+}
+
+/// The default branch passes only when active rules block both deletion and force
+/// pushes; a rule without a `type` blocks nothing, and refused rules are unknown.
+#[test]
+fn branch_ruleset_reads_covered_uncovered_absent_and_denied() {
+    let path = "/rules/branches/trunk?per_page=100";
+    let both = json!([{ "type": "deletion" }, { "type": "non_fast_forward" }]);
+    let cases = [
+        (200, both, ok()),
+        (
+            200,
+            json!([{ "type": "deletion" }]),
+            drift("force push not blocked"),
+        ),
+        (
+            200,
+            json!([{ "ruleset_id": 1 }]),
+            drift("deletion not blocked; force push not blocked"),
+        ),
+        (
+            403,
+            json!({ "message": "Forbidden" }),
+            unreadable(&format!(
+                "unknown: GET repos/fixture-owner/tidy{path}: HTTP 403"
+            )),
+        ),
+    ];
+    for (status, body, expected) in cases {
+        let tidy = tidy_answering(path, status, &body);
+        assert_eq!(tidy.items[8], expected, "{status} {body}");
+    }
 }

@@ -23,6 +23,18 @@
       },
       "declared_binaries": {
         "status": "ok"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/caller-unread"
+      },
+      "branch_ruleset": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/caller-unread/rules/branches/main?per_page=100"
       }
     }
   },
@@ -53,6 +65,18 @@
       "declared_binaries": {
         "status": "drift",
         "detail": "empty repository"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/empty"
+      },
+      "branch_ruleset": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/empty/rules/branches/main?per_page=100"
       }
     }
   },
@@ -82,6 +106,18 @@
       "declared_binaries": {
         "status": "unreadable",
         "detail": "tree too large to list"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/huge"
+      },
+      "branch_ruleset": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/huge/rules/branches/main?per_page=100"
       }
     }
   },
@@ -112,6 +148,18 @@
       "declared_binaries": {
         "status": "drift",
         "detail": "assets/BINARIES.md missing (card.png)"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/labels-off"
+      },
+      "branch_ruleset": {
+        "status": "unreadable",
+        "detail": "unknown: GET repos/fixture-owner/labels-off/rules/branches/main?per_page=100: HTTP 403"
       }
     }
   },
@@ -137,6 +185,18 @@
       },
       "declared_binaries": {
         "status": "ok"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/no-call"
+      },
+      "branch_ruleset": {
+        "status": "drift",
+        "detail": "deletion not blocked; force push not blocked"
       }
     }
   },
@@ -162,6 +222,18 @@
       },
       "declared_binaries": {
         "status": "ok"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/other-target"
+      },
+      "branch_ruleset": {
+        "status": "unreadable",
+        "detail": "unknown: GET repos/fixture-owner/other-target/rules/branches/main?per_page=100: HTTP 404"
       }
     }
   },
@@ -190,6 +262,18 @@
       },
       "declared_binaries": {
         "status": "ok"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/pinned-off"
+      },
+      "branch_ruleset": {
+        "status": "drift",
+        "detail": "deletion not blocked; force push not blocked"
       }
     }
   },
@@ -218,6 +302,18 @@
       },
       "declared_binaries": {
         "status": "ok"
+      },
+      "immutable_releases": {
+        "status": "unreadable",
+        "detail": "unknown: not readable with this token"
+      },
+      "push_protection": {
+        "status": "unreadable",
+        "detail": "unknown: no fixture for repos/fixture-owner/unpinned"
+      },
+      "branch_ruleset": {
+        "status": "drift",
+        "detail": "deletion not blocked; force push not blocked"
       }
     }
   }
