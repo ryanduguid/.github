@@ -176,11 +176,28 @@ impl Project {
         if project["key"] != key {
             return Err("wrong SonarCloud project".into());
         }
+        let measures = project["measures"].as_array();
+        let missing = |k: &str| measures.is_some_and(|rows| rows.iter().all(|m| m["metric"] != k));
         let count = measure(project, &lines);
         let coverage = measure(project, &metric);
-        if !pr.is_empty() && paths.is_empty() && count == Some(0.0) && coverage.is_none() {
-            println!("No new coverable lines");
-            return Ok(());
+        if !pr.is_empty() && paths.is_empty() && missing(&metric) {
+            let confirmed_zero = match count {
+                Some(c) => c == 0.0,
+                // SonarCloud omits new_lines_to_cover entirely when a PR touches no source files.
+                None if missing(&lines) => {
+                    let tree = get(&format!(
+                        "measures/component_tree?{query}&qualifiers=FIL&ps=1"
+                    ))?;
+                    tree["baseComponent"]["key"] == key
+                        && tree["paging"]["total"].as_u64() == Some(0)
+                        && tree["components"].as_array().is_some_and(Vec::is_empty)
+                }
+                None => false,
+            };
+            if confirmed_zero {
+                println!("No new coverable lines");
+                return Ok(());
+            }
         }
         if !count.is_some_and(|c| c > 0.0) || !coverage.is_some_and(|c| c > 0.0 && c <= 100.0) {
             return Err("missing or zero coverage on SonarCloud".into());
