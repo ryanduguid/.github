@@ -157,6 +157,9 @@
     "body": [
       {
         "type": "deletion"
+      },
+      {
+        "type": "non_fast_forward"
       }
     ]
   },
@@ -181,5 +184,24 @@
         }
       }
     ]
+  },
+  "repos/fixture-owner/tidy": {
+    "status": 200,
+    "body": {
+      "name": "tidy",
+      "default_branch": "trunk",
+      "security_and_analysis": {
+        "secret_scanning_push_protection": {
+          "status": "enabled"
+        }
+      }
+    }
+  },
+  "repos/fixture-owner/tidy/immutable-releases": {
+    "status": 200,
+    "body": {
+      "enabled": true,
+      "enforced_by_owner": false
+    }
   }
 }

@@ -1,7 +1,8 @@
 //! Reports which of an owner's repositories drift from the standard its `.github`
 //! repository sets: the labels the issue forms apply, a Dependabot entry for each
 //! ecosystem in the tree, the attribution caller's pin, the commit-msg hook, the
-//! required attribution check and declared binaries. It sends GET requests only,
+//! required attribution check, declared binaries, immutable releases, push protection and
+//! the default branch's ruleset. It sends GET requests only,
 //! except under `--apply --open-prs`, which [`apply`] confines to a branch, a file and a draft
 //! pull request.
 
@@ -59,7 +60,7 @@ pub enum Status {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct RepoReport {
     pub name: String,
-    pub items: [Status; 6],
+    pub items: [Status; 9],
 }
 
 impl RepoReport {
@@ -319,9 +320,12 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
         Ok(None) => std::array::from_fn(|_| Status::Drift("empty repository".to_owned())),
         Err(error) => std::array::from_fn(|_| Status::Unreadable(error.clone())),
     };
-    let required = required_status(api, owner, &name, &branch);
+    let rules = get_all(
+        api,
+        &format!("repos/{owner}/{name}/rules/branches/{branch}?per_page=100"),
+    );
+    let required = required_status(api, owner, &name, &branch, &rules);
     RepoReport {
-        name,
         items: [
             labels,
             dependabot,
@@ -329,8 +333,64 @@ pub fn check_repo(api: &dyn Api, owner: &str, repo: &Value, standard: &Standard)
             hook,
             required,
             declared_binaries,
+            immutable_status(api, owner, &name),
+            push_protection_status(api, owner, &name),
+            ruleset_status(&rules),
         ],
+        name,
     }
+}
+
+/// A setting this token cannot read: shown as unknown, neither ok nor drift.
+fn unknown(reason: &str) -> Status {
+    Status::Unreadable(format!("unknown: {reason}"))
+}
+
+/// Whether releases are immutable. The endpoint needs administration read; without it
+/// GitHub answers 401, 403 or 404, which say nothing about the setting.
+fn immutable_status(api: &dyn Api, owner: &str, name: &str) -> Status {
+    match read_json(api, &format!("repos/{owner}/{name}/immutable-releases")) {
+        Some((200, body)) => match body["enabled"].as_bool() {
+            Some(true) => Status::Ok,
+            Some(false) => Status::Drift("disabled".to_owned()),
+            None => unknown("no enabled field"),
+        },
+        Some((401 | 403 | 404, _)) => unknown("needs administration read"),
+        _ => unknown("not readable with this token"),
+    }
+}
+
+/// Whether secret scanning push protection is on. GitHub shows `security_and_analysis`
+/// only to a repository admin, so its absence is unknown, not disabled.
+fn push_protection_status(api: &dyn Api, owner: &str, name: &str) -> Status {
+    let repo = match get_json(api, &format!("repos/{owner}/{name}")) {
+        Ok(repo) => repo,
+        Err(error) => return unknown(&error),
+    };
+    match repo["security_and_analysis"]["secret_scanning_push_protection"]["status"].as_str() {
+        Some("enabled") => Status::Ok,
+        Some("disabled") => Status::Drift("disabled".to_owned()),
+        _ => unknown("needs admin access"),
+    }
+}
+
+/// The rules an active ruleset must apply to each default branch, with their names.
+const RULESET_RULES: [(&str, &str); 2] =
+    [("deletion", "deletion"), ("non_fast_forward", "force push")];
+
+/// Whether active rulesets block deletion of, and force pushes to, the default branch.
+fn ruleset_status(rules: &Result<Vec<Value>, String>) -> Status {
+    let rules = match rules {
+        Ok(rules) => rules,
+        Err(error) => return unknown(error),
+    };
+    verdict(
+        RULESET_RULES
+            .iter()
+            .filter(|(kind, _)| !rules.iter().any(|rule| rule["type"] == *kind))
+            .map(|(_, what)| format!("{what} not blocked"))
+            .collect(),
+    )
 }
 
 fn label_status(standard: &[Label], found: &[Value]) -> Status {
@@ -555,15 +615,18 @@ fn protection_contexts(
 /// Whether the default branch requires the attribution check, from its rulesets and
 /// its branch protection. A check neither source shows, when either cannot be read,
 /// is reported as not readable rather than not required.
-fn required_status(api: &dyn Api, owner: &str, name: &str, branch: &str) -> Status {
+fn required_status(
+    api: &dyn Api,
+    owner: &str,
+    name: &str,
+    branch: &str,
+    rules: &Result<Vec<Value>, String>,
+) -> Status {
     let mut contexts = BTreeSet::new();
     let mut readable = true;
-    match get_all(
-        api,
-        &format!("repos/{owner}/{name}/rules/branches/{branch}?per_page=100"),
-    ) {
+    match rules {
         Ok(rules) => {
-            for rule in &rules {
+            for rule in rules {
                 let checks = rule["parameters"]["required_status_checks"].as_array();
                 contexts.extend(
                     checks
