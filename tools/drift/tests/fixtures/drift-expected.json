@@ -195,8 +195,8 @@
         "detail": "unknown: no fixture for repos/fixture-owner/no-call"
       },
       "branch_ruleset": {
-        "status": "drift",
-        "detail": "deletion not blocked; force push not blocked"
+        "status": "unreadable",
+        "detail": "unknown: branch protection not readable with this token"
       }
     }
   },
