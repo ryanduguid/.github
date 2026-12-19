@@ -273,27 +273,124 @@ fn cloud_checks_require_the_exact_project_revision_and_measured_file() {
 fn pr_zero_lines_requires_a_report_with_no_changed_measured_lines() {
     let p = project();
     let revision = "a".repeat(40);
+    let check_with_tree = |paths: &BTreeSet<String>, metrics: Value, tree: Result<Value>| {
+        p.confirm(&revision, "8", paths, |url| {
+            if url.starts_with("project_pull_requests") {
+                Ok(json!({"pullRequests":[{"key":"8","commit":{"sha":revision}}]}))
+            } else if url.starts_with("measures/component_tree?") {
+                assert!(
+                    url.contains(&format!("component={}", p.key))
+                        && url.contains("pullRequest=8")
+                        && url.contains("qualifiers=FIL")
+                        && url.contains("ps=1")
+                );
+                tree.as_ref()
+                    .map(Clone::clone)
+                    .map_err(|e| e.to_string().into())
+            } else {
+                assert!(url.contains("pullRequest=8"));
+                Ok(json!({"component":{"key":p.key,"measures":metrics},"components":[{"path":"src/main.rs","measures":metrics}]}))
+            }
+        })
+    };
     let check = |paths: &BTreeSet<String>, metrics: Value| {
-        p.confirm(&revision,"8",paths,|url|{
-        if url.starts_with("project_pull_requests") {
-            Ok(json!({"pullRequests":[{"key":"8","commit":{"sha":revision}}]}))
-        } else {
-            assert!(url.contains("pullRequest=8"));
-            Ok(json!({"component":{"key":p.key,"measures":metrics},"components":[{"path":"src/main.rs","measures":metrics}]}))
-        }
-    })
+        check_with_tree(
+            paths,
+            metrics,
+            Ok(
+                json!({"baseComponent":{"key":p.key},"paging":{"total":1},"components":[{"path":"src/main.rs"}]}),
+            ),
+        )
     };
     let none = BTreeSet::new();
     let changed = BTreeSet::from(["src/main.rs".to_string()]);
     let zero = json!([{"metric":"new_lines_to_cover","periods":[{"value":"0"}]}]);
-    assert!(check(&none, zero.clone()).is_ok());
+    assert!(check_with_tree(&none, zero.clone(), Err("should not query tree".into())).is_ok());
     assert!(check(&changed, zero).is_err());
     assert!(check(&none, json!([])).is_err());
+    let empty_tree = json!({"baseComponent":{"key":p.key},"paging":{"total":0},"components":[]});
+    assert!(check_with_tree(&none, json!([]), Ok(empty_tree.clone())).is_ok());
+    assert!(check_with_tree(&changed, json!([]), Ok(empty_tree.clone())).is_err());
+    assert!(
+        check_with_tree(
+            &none,
+            json!([]),
+            Ok(json!({"baseComponent":{"key":p.key},"paging":{"total":0},"components":[{"path":"a.rs"}]}))
+        )
+        .is_err()
+    );
+    assert!(
+        check_with_tree(
+            &none,
+            json!([]),
+            Ok(json!({"baseComponent":{"key":"wrong"},"paging":{"total":0},"components":[]}))
+        )
+        .is_err()
+    );
+    assert!(
+        check_with_tree(
+            &none,
+            json!([]),
+            Ok(json!({"baseComponent":{"key":p.key},"components":[]}))
+        )
+        .is_err()
+    );
+    assert!(
+        check_with_tree(
+            &none,
+            json!([]),
+            Ok(json!({"baseComponent":{"key":p.key},"paging":{"total":0}}))
+        )
+        .is_err()
+    );
+    assert!(check_with_tree(&none, json!([]), Err("boom".into())).is_err());
+    assert!(
+        check_with_tree(
+            &none,
+            json!([{"metric":"new_lines_to_cover","value":"2"}]),
+            Ok(empty_tree.clone())
+        )
+        .is_err()
+    );
+    assert!(
+        check_with_tree(
+            &none,
+            json!([{"metric":"new_lines_to_cover","value":"bad"}]),
+            Ok(empty_tree.clone())
+        )
+        .is_err()
+    );
+    assert!(
+        check_with_tree(
+            &none,
+            json!([{"metric":"new_coverage","value":"bad"}]),
+            Ok(empty_tree)
+        )
+        .is_err()
+    );
+    assert!(
+        check_with_tree(
+            &none,
+            json!([{"metric":"new_coverage","value":"50"}]),
+            Err("no tree".into())
+        )
+        .is_err()
+    );
+    assert!(
+        p.confirm(&revision, "8", &none, |url| {
+            if url.starts_with("project_pull_requests") {
+                Ok(json!({"pullRequests":[{"key":"8","commit":{"sha":revision}}]}))
+            } else {
+                Ok(json!({"component":{"key":p.key}}))
+            }
+        })
+        .is_err()
+    );
     let mut new = json!([{"metric":"new_lines_to_cover","period":{"value":"2"}},{"metric":"new_coverage","period":{"value":"0"}}]);
     assert!(check(&changed, new.clone()).is_err());
     new[1]["period"]["value"] = json!("50");
     assert!(check(&none, new.clone()).is_err());
-    assert!(check(&changed, new).is_ok());
+    assert!(check_with_tree(&changed, new, Ok(json!({"paging":{"total":1},"components":[{"path":"src/main.rs","measures":[{"metric":"new_coverage","period":{"value":"50"}}]}]}))).is_ok());
 }
 
 #[test]
