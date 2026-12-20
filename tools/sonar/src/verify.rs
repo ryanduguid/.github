@@ -9,6 +9,11 @@ use std::{
 const SKIPPED: &str =
     "**/tests/**,**/examples/**,**/benches/**,**/tests.rs,**/*_tests.rs,**/*-tests.rs";
 
+/// Source types the reader measures, as Git pathspecs.
+const SOURCES: [&str; 8] = [
+    "*.rs", "*.py", "*.js", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.rb",
+];
+
 fn get(path: &str) -> Result<Value> {
     let url = format!("https://sonarcloud.io/api/{path}");
     let data = command("curl", &["-fsS", "--max-time", "30", "--retry", "2", &url])?;
@@ -28,25 +33,52 @@ fn measure(component: &Value, key: &str) -> Option<f64> {
         .ok()
 }
 
+/// Read one side of a hunk header, such as `-3,2` or `+4` (a count of 1).
+fn side(range: Option<&str>, sign: char) -> Result<(u32, u32)> {
+    let range = range
+        .and_then(|r| r.strip_prefix(sign))
+        .ok_or("invalid diff hunk")?;
+    let (start, count) = range.split_once(',').unwrap_or((range, "1"));
+    Ok((start.parse()?, count.parse()?))
+}
+
+/// Map each new path to its added line ranges. File headers count only between
+/// `diff --git` and the first hunk, and each hunk consumes exactly the lines
+/// its header counts, so changed content cannot pose as a header.
 fn changed(diff: &str) -> Result<BTreeMap<&str, Vec<std::ops::Range<u32>>>> {
     let mut ranges = BTreeMap::<_, Vec<_>>::new();
-    let mut file = "";
+    let (mut file, mut header, mut removed, mut added) = (None, false, 0, 0);
     for line in diff.lines() {
-        if let Some(path) = line.strip_prefix("+++ b/") {
-            file = path;
+        if removed > 0 || added > 0 {
+            match line.as_bytes().first() {
+                Some(b'-') if removed > 0 => removed -= 1,
+                Some(b'+') if added > 0 => added -= 1,
+                Some(b'\\') => (),
+                _ => return Err("invalid diff hunk".into()),
+            }
+        } else if line.starts_with("diff --git ") {
+            (file, header) = (None, true);
         } else if line.starts_with("@@ ") {
-            let plus = line
-                .split_whitespace()
-                .nth(2)
-                .and_then(|s| s.strip_prefix('+'))
-                .ok_or("invalid diff")?;
-            let (start, count) = plus.split_once(',').unwrap_or((plus, "1"));
-            let start = start.parse::<u32>()?;
-            let end = start
-                .checked_add(count.parse()?)
-                .ok_or("invalid diff range")?;
-            ranges.entry(file).or_default().push(start..end);
+            let mut parts = line.split(' ');
+            let (_, old, new, close) = (parts.next(), parts.next(), parts.next(), parts.next());
+            let ((_, old_count), (start, new_count)) = (side(old, '-')?, side(new, '+')?);
+            let end = start.checked_add(new_count).ok_or("invalid diff range")?;
+            let path = file.ok_or("diff hunk outside a file")?;
+            if close != Some("@@") {
+                return Err("invalid diff hunk".into());
+            }
+            ranges.entry(path).or_default().push(start..end);
+            (header, removed, added) = (false, old_count, new_count);
+        } else if header {
+            if let Some(path) = line.strip_prefix("+++ ") {
+                file = Some(path.strip_prefix("b/").unwrap_or(path));
+            }
+        } else if !line.starts_with('\\') {
+            return Err("invalid diff line".into());
         }
+    }
+    if removed > 0 || added > 0 {
+        return Err("truncated diff hunk".into());
     }
     Ok(ranges)
 }
@@ -227,29 +259,31 @@ pub(crate) fn omitted(
     Ok(())
 }
 
-/// Read the pull request's changes without its Git attributes or the runner's
-/// diff settings, so that every changed file appears under its own name.
+/// Read the pull request's changes to measured source types without its Git
+/// attributes or the runner's diff settings, so that every changed file
+/// appears under its own name. A stray non-UTF-8 byte must not fail the run.
 fn diff(root: &str) -> Result<String> {
     let comparison = env::var("COMPARISON")?;
     if !sha(&comparison) {
         return Err("invalid comparison".into());
     }
-    text(
-        "git",
-        &[
-            "-C",
-            root,
-            "-c",
-            "core.quotePath=false",
-            "diff",
-            "--text",
-            "--no-ext-diff",
-            "--no-renames",
-            "--dst-prefix=b/",
-            "-U0",
-            &format!("{comparison}...HEAD"),
-        ],
-    )
+    let range = format!("{comparison}...HEAD");
+    let mut args = vec![
+        "-C",
+        root,
+        "-c",
+        "core.quotePath=false",
+        "diff",
+        "--text",
+        "--no-ext-diff",
+        "--no-renames",
+        "--dst-prefix=b/",
+        "-U0",
+        &range,
+        "--",
+    ];
+    args.extend(SOURCES);
+    Ok(String::from_utf8_lossy(&command("git", &args)?).into_owned())
 }
 
 impl Project {
