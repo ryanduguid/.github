@@ -657,6 +657,43 @@ fn changed_lines_that_look_like_headers_stay_with_their_file() -> Result<()> {
     Ok(())
 }
 
+#[test]
+fn spaced_paths_keep_their_name_and_quoted_paths_fail_closed() -> Result<()> {
+    // Headers as git prints them: a tab after a name with a space, and
+    // quotes around a name with a quotation mark.
+    let spaced = concat!(
+        "diff --git a/src/my file.rs b/src/my file.rs\nnew file mode 100644\n",
+        "--- /dev/null\n+++ b/src/my file.rs\t\n@@ -0,0 +1 @@\n+fn a() {}\n"
+    );
+    let quoted = concat!(
+        "diff --git \"a/src/q\\\"uote.rs\" \"b/src/q\\\"uote.rs\"\nnew file mode 100644\n",
+        "--- /dev/null\n+++ \"b/src/q\\\"uote.rs\"\n@@ -0,0 +1 @@\n+fn b() {}\n"
+    );
+    let report = |path: &str| {
+        format!(
+            r#"<coverage version="1"><file path="{path}"><lineToCover lineNumber="1" covered="false"/></file></coverage>"#
+        )
+    };
+    let (main, read) = (report("src/main.rs"), |_: &str| None);
+    assert_eq!(
+        verify::expected(&report("src/my file.rs"), Some(spaced))?,
+        BTreeSet::from(["src/my file.rs".to_owned()])
+    );
+    verify::omitted(&report("src/my file.rs"), spaced, String::new, read)?;
+    let err = verify::omitted(&main, spaced, String::new, read).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: src/my file.rs"
+    );
+    for result in [
+        verify::expected(&main, Some(quoted)).map(drop),
+        verify::omitted(&main, quoted, String::new, read),
+    ] {
+        assert_eq!(result.unwrap_err().to_string(), "unsupported diff path");
+    }
+    Ok(())
+}
+
 /// A deleted, a changed, a new and a mode-only file, with omitted hunk counts.
 const STRUCTURED: &str = concat!(
     "diff --git a/src/gone.rs b/src/gone.rs\ndeleted file mode 100644\n",

@@ -71,6 +71,12 @@ fn changed(diff: &str) -> Result<BTreeMap<&str, Vec<std::ops::Range<u32>>>> {
             (header, removed, added) = (false, old_count, new_count);
         } else if header {
             if let Some(path) = line.strip_prefix("+++ ") {
+                // Git appends a tab to a name with a space and quotes a name
+                // with a quotation mark, backslash, tab or newline.
+                if path.starts_with('"') {
+                    return Err("unsupported diff path".into());
+                }
+                let path = path.strip_suffix('\t').unwrap_or(path);
                 file = Some(path.strip_prefix("b/").unwrap_or(path));
             }
         } else if !line.starts_with('\\') {
