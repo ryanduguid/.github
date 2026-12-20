@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: c8df12f016212f241bdfcec1d1691d49336e5a72
+          ref: cece3e72fa752e56a71616746eaf5e1c4dac8e15
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -66,7 +66,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: c8df12f016212f241bdfcec1d1691d49336e5a72
+          ref: cece3e72fa752e56a71616746eaf5e1c4dac8e15
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -201,7 +201,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: c8df12f016212f241bdfcec1d1691d49336e5a72
+          ref: cece3e72fa752e56a71616746eaf5e1c4dac8e15
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
