@@ -657,18 +657,20 @@ fn changed_lines_that_look_like_headers_stay_with_their_file() -> Result<()> {
     Ok(())
 }
 
+/// A deleted, a changed, a new and a mode-only file, with omitted hunk counts.
+const STRUCTURED: &str = concat!(
+    "diff --git a/src/gone.rs b/src/gone.rs\ndeleted file mode 100644\n",
+    "--- a/src/gone.rs\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-fn gone() {}\n-\n",
+    "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n",
+    "@@ -3 +3 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n",
+    "@@ -9,0 +10,2 @@ fn main() {\n+a\n+b\n",
+    "diff --git a/src/new.rs b/src/new.rs\nnew file mode 100644\n",
+    "--- /dev/null\n+++ b/src/new.rs\n@@ -0,0 +1 @@\n+fn new() {}\n",
+    "diff --git a/src/mode.rs b/src/mode.rs\nold mode 100644\nnew mode 100755\n"
+);
+
 #[test]
 fn hunks_follow_git_diff_structure() -> Result<()> {
-    let diff = concat!(
-        "diff --git a/src/gone.rs b/src/gone.rs\ndeleted file mode 100644\n",
-        "--- a/src/gone.rs\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-fn gone() {}\n-\n",
-        "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n",
-        "@@ -3 +3 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n",
-        "@@ -9,0 +10,2 @@ fn main() {\n+a\n+b\n",
-        "diff --git a/src/new.rs b/src/new.rs\nnew file mode 100644\n",
-        "--- /dev/null\n+++ b/src/new.rs\n@@ -0,0 +1 @@\n+fn new() {}\n",
-        "diff --git a/src/mode.rs b/src/mode.rs\nold mode 100644\nnew mode 100755\n"
-    );
     let measured = |lines: &[(&str, u32)]| {
         let files: String = lines
             .iter()
@@ -680,7 +682,7 @@ fn hunks_follow_git_diff_structure() -> Result<()> {
             .collect();
         verify::expected(
             &format!(r#"<coverage version="1">{files}</coverage>"#),
-            Some(diff),
+            Some(STRUCTURED),
         )
     };
     let all = [
@@ -693,6 +695,12 @@ fn hunks_follow_git_diff_structure() -> Result<()> {
     assert_eq!(measured(&all)?, found);
     assert_eq!(measured(&[("src/main.rs", 11)])?.len(), 1);
     assert!(measured(&[("src/main.rs", 4), ("src/main.rs", 12)])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn malformed_or_truncated_hunks_fail_closed() {
+    let diff = STRUCTURED;
     let fail = |diff: &str| {
         verify::expected("<coverage/>", Some(diff))
             .unwrap_err()
@@ -724,5 +732,4 @@ fn hunks_follow_git_diff_structure() -> Result<()> {
         assert_ne!(broken, diff);
         assert_eq!(fail(&broken), message, "{to}");
     }
-    Ok(())
 }
