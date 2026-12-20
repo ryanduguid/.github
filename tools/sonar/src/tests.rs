@@ -437,6 +437,7 @@ fn omitted(diff: &str, settings: &str) -> Result<()> {
         ),
         ("src/windows.rs", "fn open() {}\n"),
         ("src/unix/mod.rs", "fn open() {}\n"),
+        ("src/gone.rs", "fn gone() {}\n"),
     ]);
     verify::omitted(
         xml,
@@ -449,12 +450,14 @@ fn omitted(diff: &str, settings: &str) -> Result<()> {
 #[test]
 fn pr_fails_when_the_report_omits_a_changed_measured_source() {
     for (paths, named) in [
-        (&["src/new.rs"][..], &["src/new.rs"][..]),
-        (&["pkg/b.py", "src/gone.rs"], &["pkg/b.py", "src/gone.rs"]),
+        (&["src/new.rs"][..], "src/new.rs"),
+        (&["pkg/b.py", "src/gone.rs"], "pkg/b.py, src/gone.rs"),
     ] {
         let err = omitted(&added(paths), "").unwrap_err().to_string();
-        assert!(err.starts_with("coverage report omits changed sources"));
-        assert!(named.iter().all(|p| err.contains(p)), "{err}");
+        assert_eq!(
+            err,
+            format!("coverage report omits changed sources: {named}")
+        );
     }
 }
 
@@ -469,12 +472,7 @@ fn pr_with_only_out_of_scope_changes_passes_without_reading_settings() -> Result
     let xml = r#"<coverage version="1"><file path="src/main.rs"/></coverage>"#;
     verify::omitted(xml, &outside, || unreachable!(), |_| unreachable!())?;
     omitted(&outside, "")?;
-    let skipped = [
-        "src/build.rs",
-        "src/tests.rs",
-        "src/io_tests.rs",
-        "src/io-tests.rs",
-    ];
+    let skipped = ["src/tests.rs", "src/io_tests.rs", "src/io-tests.rs"];
     omitted(&added(&skipped), "")?;
     omitted("+++ b/src/new.rs\n@@ -3 +2,0 @@\n", "")?;
     let excluded = added(&["pkg/test_b.py", "pkg/gen1.py"]);
@@ -524,27 +522,100 @@ fn malformed_reports_or_diffs_still_fail_closed() {
 }
 
 #[test]
-fn named_files_without_lines_stay_in_the_report() -> Result<()> {
+fn named_files_without_lines_count_only_for_the_omission_check() -> Result<()> {
     let main = "SF:src/main.rs\nDA:1,1\nend_of_record\n";
-    let lcov = convert(
-        "a.lcov",
-        &format!("SF:src/report.rs\nend_of_record\n{main}"),
-    )?;
-    let xml = convert(
-        "c.xml",
-        r#"<coverage><class filename="src/report.rs"/><class filename="src/main.rs"><line hits="1" number="1"/></class></coverage>"#,
-    )?;
-    for report in [lcov, xml] {
-        assert!(report.contains("<file path=\"src/report.rs\">\n</file>"));
-        let diff = "+++ b/src/report.rs\n@@ -0,0 +1 @@\n";
-        verify::omitted(&report, diff, || unreachable!(), |_| unreachable!())?;
+    let written = convert("a.lcov", main)?;
+    let lcov = format!("SF:src/absent.rs\nend_of_record\n{main}");
+    let xml = r#"<coverage><class filename="src/absent.rs"/><class filename="src/main.rs"><line hits="1" number="1"/></class></coverage>"#;
+    let diff = "+++ b/src/absent.rs\n@@ -0,0 +1 @@\n";
+    for (name, report) in [("a.lcov", lcov.as_str()), ("c.xml", xml)] {
+        assert_eq!(convert(name, report)?, written);
+        let names = data(name, report)?.names();
+        verify::omitted(&names, diff, || unreachable!(), |_| unreachable!())?;
     }
-    assert!(
-        convert(
-            "b.lcov",
-            &format!("SF:src/absent.rs\nend_of_record\n{main}")
-        )
-        .is_err()
+    assert!(verify::omitted(&written, diff, String::new, |_| None).is_err());
+    Ok(())
+}
+
+/// Check added files against a report that measures a file in each folder.
+fn scoped(paths: &[&str], settings: &str) -> Result<()> {
+    let xml = concat!(
+        r#"<coverage version="1"><file path="crate/tests/a.rs"/><file path="crate/examples/a.rs"/>"#,
+        r#"<file path="crate/benches/a.rs"/><file path="tool/main.rs"/><file path="tool/src/main.rs"/>"#,
+        r#"<file path="app/src/main.rs"/><file path="app/src/net/udp.rs"/><file path="pkg/a.py"/></coverage>"#
+    );
+    let body = "fn run() {}\n";
+    let sources = std::collections::BTreeMap::from([
+        ("tool/src/build.rs", body),
+        (
+            "app/src/main.rs",
+            concat!(
+                "#[cfg(unix)]\nmod cli;\n#[cfg(windows)]\n/// Shell.\n// Note.\nmod shell;\n",
+                "// cfg(unix) helpers\nmod plain;\nmod win;\nfn main() {}\n"
+            ),
+        ),
+        ("app/src/cli.rs", body),
+        ("app/src/shell.rs", body),
+        ("app/src/plain.rs", body),
+        ("app/src/win.rs", "#![cfg(windows)]\nfn open() {}\n"),
+        ("app/src/net.rs", "#[cfg(unix)]\nmod tcp;\n"),
+        ("app/src/net/tcp.rs", body),
+        (
+            "app/src/hash.rs",
+            "pub fn digest(d: &[u8]) -> [u8; 32] {\n    [d[0]; 32]\n}\n",
+        ),
+        (
+            "app/src/hook.rs",
+            "pub type Hook = fn (&[u8]) -> [u8; 32];\npub struct Digest {}\n",
+        ),
+        (
+            "app/src/docs.rs",
+            "//! ```\n//! fn main() { run(); }\n//! ```\n/// fn helper() {}\npub const X: u8 = 1;\n",
+        ),
+    ]);
+    verify::omitted(
+        xml,
+        &added(paths),
+        || settings.to_owned(),
+        |p| sources.get(p).map(|s| s.to_string()),
+    )
+}
+
+#[test]
+fn skipped_paths_are_decided_by_their_patterns() -> Result<()> {
+    let skipped = [
+        "crate/tests/b.rs",
+        "crate/examples/b.rs",
+        "crate/benches/b.rs",
+        "tool/build.rs",
+    ];
+    scoped(&skipped, "")?;
+    let err = scoped(&["tool/src/build.rs"], "").unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: tool/src/build.rs"
+    );
+    assert!(scoped(&["pkg/check_b.py"], "").is_err());
+    scoped(&["pkg/check_b.py"], "sonar.test.inclusions=**/check_*.py\n")
+}
+
+#[test]
+fn rust_files_that_coverage_cannot_measure_pass() -> Result<()> {
+    scoped(
+        &[
+            "app/src/cli.rs",
+            "app/src/shell.rs",
+            "app/src/win.rs",
+            "app/src/net/tcp.rs",
+            "app/src/hook.rs",
+            "app/src/docs.rs",
+        ],
+        "",
+    )?;
+    let err = scoped(&["app/src/plain.rs", "app/src/hash.rs"], "").unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: app/src/hash.rs, app/src/plain.rs"
     );
     Ok(())
 }

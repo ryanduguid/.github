@@ -8,7 +8,7 @@ use std::{
     process::{Command, exit},
 };
 
-type Check<'a> = dyn FnMut(&[&str], &[(&str, &str)], &[(&str, Value)], bool) + 'a;
+type Check<'a> = dyn FnMut(&[&str], &[(&str, &str)], &[(&str, Value)], bool) -> String + 'a;
 fn main() {
     if let Some(name) = env::args()
         .next()
@@ -55,7 +55,7 @@ fn run_tests() {
             n += 1;
             let dir = root.join(n.to_string());
             prepare(&dir, args, vars, responses);
-            execute(&dir, args, vars, responses.len(), ok, &reader);
+            execute(&dir, args, vars, responses.len(), ok, &reader)
         };
     targets(&mut check, &sha);
     publication(&mut check, &sha);
@@ -70,18 +70,23 @@ fn run_tests() {
 
 fn omissions(check: &mut Check<'_>, sha: &str) {
     let vars = [("PR", "7"), ("COMPARISON", sha)];
-    let diff = json!("+++ b/lib.rs\n@@ -0,0 +1 @@\n+fn run() {}\n");
-    check(
-        &["verify"],
+    let args = ["report", ".", ".", "output.xml"];
+    let call = "-c core.quotePath=false diff --text --no-ext-diff --no-renames --dst-prefix=b/ -U0";
+    let diff = json!(
+        "+++ b/lib.rs\n@@ -0,0 +1 @@\n+fn run() {}\n+++ b/consts.rs\n@@ -0,0 +1 @@\n+const X: u8 = 1;\n"
+    );
+    let err = check(
+        &args,
         &vars,
-        &[("diff", diff.clone()), ("show", json!("failure"))],
+        &[(call, diff.clone()), ("show", json!("failure"))],
         false,
     );
+    assert!(err.contains("omits changed sources: lib.rs\""), "{err}");
     let excluded = json!("sonar.exclusions=lib.rs\n");
     check(
-        &["verify"],
+        &args,
         &vars,
-        &[("diff", diff), ("show origin/main:.sonarcloud", excluded)],
+        &[(call, diff), ("show origin/main:.sonarcloud", excluded)],
         true,
     );
 }
@@ -94,6 +99,8 @@ fn prepare(
 ) {
     fs::create_dir(dir).unwrap();
     fs::write(dir.join("app.rs"), "fn main() {}\n").unwrap();
+    fs::write(dir.join("lib.rs"), "fn run() {}\n").unwrap();
+    fs::write(dir.join("consts.rs"), "const X: u8 = 1;\n").unwrap();
     fs::write(dir.join("sonar-coverage.xml"),r#"<coverage version="1"><file path="app.rs"><lineToCover lineNumber="1" covered="true"/></file></coverage>"#).unwrap();
     if args.last() == Some(&"bad.xml") {
         fs::write(dir.join("bad.zip"), "invalid").unwrap();
@@ -131,7 +138,7 @@ fn execute(
     responses: usize,
     ok: bool,
     reader: &std::path::Path,
-) {
+) -> String {
     let sha = "a".repeat(40);
     let n = dir.display();
     let output = Command::new(reader)
@@ -166,6 +173,7 @@ fn execute(
             String::from_utf8_lossy(&output.stderr)
         );
     }
+    String::from_utf8_lossy(&output.stderr).into_owned()
 }
 
 fn fork_target(check: &mut Check<'_>, sha: &str, repo: &Value, run: &Value) {

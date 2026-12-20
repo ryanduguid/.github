@@ -86,7 +86,7 @@ impl Coverage {
                 if file.is_some() {
                     return Err("unterminated source record".into());
                 }
-                // Keep a named file without line records: it has nothing to cover.
+                // Remember a named file without line records for the omission check.
                 let path = relative(path, repo)?;
                 self.0.entry(path.clone()).or_default();
                 file = Some(path);
@@ -177,22 +177,27 @@ impl Coverage {
         Ok(())
     }
 
+    /// Every file the reports name, including those without line records.
+    pub(crate) fn names(&self) -> String {
+        let files: String = self
+            .0
+            .keys()
+            .map(|file| format!("<file path=\"{}\"/>", escape(file)))
+            .collect();
+        format!("<coverage version=\"1\">{files}</coverage>")
+    }
+
     pub(crate) fn write(&self, root: &Path, mut out: impl Write) -> Result<BTreeSet<String>> {
         let mut covered = BTreeSet::new();
         writeln!(out, "<coverage version=\"1\">")?;
-        for (file, lines) in &self.0 {
+        for (file, lines) in self.0.iter().filter(|(_, lines)| !lines.is_empty()) {
             let path = root.join(file);
             if !path.is_file() || path.canonicalize()? != path {
                 return Err("report source absent from verified tree".into());
             }
             let source = std::fs::read(&path)?;
             let length = source.split_inclusive(|b| *b == b'\n').count();
-            let name = file
-                .replace('&', "&amp;")
-                .replace('"', "&quot;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;");
-            writeln!(out, "<file path=\"{name}\">")?;
+            writeln!(out, "<file path=\"{}\">", escape(file))?;
             for (&n, l) in lines {
                 if n == 0 || n as usize > length {
                     return Err("invalid coverage line number".into());
@@ -211,6 +216,13 @@ impl Coverage {
         }
         Ok(covered)
     }
+}
+
+fn escape(name: &str) -> String {
+    name.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn branch_counts(cov: &str) -> Result<(u32, u32)> {

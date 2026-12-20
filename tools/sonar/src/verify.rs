@@ -5,9 +5,9 @@ use std::{
     path::Path,
 };
 
-/// Tests, examples, build scripts and test modules that the coverage tools skip.
+/// Tests, examples, benchmarks and test modules that the coverage tools skip.
 const SKIPPED: &str =
-    "**/tests/**,**/examples/**,**/benches/**,**/build.rs,**/tests.rs,**/*_tests.rs,**/*-tests.rs";
+    "**/tests/**,**/examples/**,**/benches/**,**/tests.rs,**/*_tests.rs,**/*-tests.rs";
 
 fn get(path: &str) -> Result<Value> {
     let url = format!("https://sonarcloud.io/api/{path}");
@@ -81,6 +81,7 @@ pub(crate) fn expected(xml: &str, diff: Option<&str>) -> Result<BTreeSet<String>
     Ok(paths)
 }
 
+/// Match one path segment against a pattern with `*` and `?`.
 fn wildcard(pattern: &[u8], name: &[u8]) -> bool {
     match (pattern.split_first(), name.split_first()) {
         (Some((b'*', rest)), _) => {
@@ -91,6 +92,7 @@ fn wildcard(pattern: &[u8], name: &[u8]) -> bool {
     }
 }
 
+/// Match path segments against a pattern whose `**` spans any number of them.
 fn glob(pattern: &[&str], path: &[&str]) -> bool {
     match (pattern.split_first(), path.split_first()) {
         (Some((&"**", rest)), _) => {
@@ -104,6 +106,7 @@ fn glob(pattern: &[&str], path: &[&str]) -> bool {
 }
 
 /// Apply the skipped paths and the default branch's Sonar scope settings.
+/// A build script is skipped unless it sits under a `src` directory.
 fn excluded(settings: &str, path: &str) -> bool {
     let path: Vec<_> = path.split('/').collect();
     let keys = [
@@ -116,28 +119,40 @@ fn excluded(settings: &str, path: &str) -> bool {
         .filter_map(|row| row.split_once('='))
         .filter(|(key, _)| keys.contains(&key.trim()))
         .map(|(_, value)| value);
-    [SKIPPED]
-        .into_iter()
-        .chain(patterns)
-        .flat_map(|value| value.split(','))
-        .any(|p| glob(&p.trim().split('/').collect::<Vec<_>>(), &path))
+    (path.last() == Some(&"build.rs") && !path.contains(&"src"))
+        || [SKIPPED]
+            .into_iter()
+            .chain(patterns)
+            .flat_map(|value| value.split(','))
+            .any(|p| glob(&p.trim().split('/').collect::<Vec<_>>(), &path))
 }
 
-/// Rust coverage omits files without a function body.
+/// Rust coverage omits files without a function body. Comment lines are
+/// ignored, as is a `;` inside an array type such as `[u8; 32]`.
 fn has_body(text: &str) -> bool {
+    let text = text
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
     text.match_indices("fn ").any(|(i, _)| {
-        let rest = &text[i..];
+        let mut depth = 0;
         !text[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
-            && rest
-                .find([';', '{', '}'])
-                .is_some_and(|end| rest[end..].starts_with('{'))
+            && text[i..].chars().find(|&c| {
+                match c {
+                    '[' => depth += 1,
+                    ']' => depth -= 1,
+                    _ => (),
+                }
+                c == '{' || c == '}' || (c == ';' && depth <= 0)
+            }) == Some('{')
     })
 }
 
 /// Whether a parent module declares this Rust file under a `cfg` attribute.
 fn gated(path: &str, read: &impl Fn(&str) -> Option<String>) -> bool {
     let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
-    let (dir, name) = match &file[..file.len() - 3] {
+    let (dir, name) = match file.strip_suffix(".rs").unwrap_or(file) {
         "mod" => dir.rsplit_once('/').unwrap_or(("", dir)),
         name => (dir, name),
     };
@@ -158,7 +173,8 @@ fn gated(path: &str, read: &impl Fn(&str) -> Option<String>) -> bool {
                     && lines[..i]
                         .iter()
                         .rev()
-                        .take_while(|l| l.starts_with("#["))
+                        .take_while(|l| l.starts_with("#[") || l.starts_with("//"))
+                        .filter(|l| l.starts_with("#["))
                         .chain([line])
                         .any(|l| l.contains("cfg("))
             })
@@ -197,7 +213,9 @@ pub(crate) fn omitted(
     missing.retain(|path| {
         !excluded(&settings, path)
             && (!path.ends_with(".rs")
-                || read(path).is_none_or(|text| has_body(&text) && !gated(path, &read)))
+                || read(path).is_none_or(|text| {
+                    has_body(&text) && !text.contains("#![cfg(") && !gated(path, &read)
+                }))
     });
     if !missing.is_empty() {
         return Err(format!(
@@ -209,7 +227,46 @@ pub(crate) fn omitted(
     Ok(())
 }
 
+/// Read the pull request's changes without its Git attributes or the runner's
+/// diff settings, so that every changed file appears under its own name.
+fn diff(root: &str) -> Result<String> {
+    let comparison = env::var("COMPARISON")?;
+    if !sha(&comparison) {
+        return Err("invalid comparison".into());
+    }
+    text(
+        "git",
+        &[
+            "-C",
+            root,
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--text",
+            "--no-ext-diff",
+            "--no-renames",
+            "--dst-prefix=b/",
+            "-U0",
+            &format!("{comparison}...HEAD"),
+        ],
+    )
+}
+
 impl Project {
+    /// Check a pull request's report, including the files it names without
+    /// line records, before those files are left out of the written report.
+    pub(super) fn omissions(&self, root: &Path, names: &str) -> Result<()> {
+        let tree = root.to_string_lossy();
+        // Scope comes from the default branch, as for the scanner, never the PR.
+        let settings = format!("origin/{}:.sonarcloud.properties", self.default);
+        omitted(
+            names,
+            &diff(&tree)?,
+            || text("git", &["-C", &tree, "show", &settings]).unwrap_or_default(),
+            |p| fs::read_to_string(root.join(p)).ok(),
+        )
+    }
+
     pub(super) fn health(&self) -> Result<()> {
         let tip = self.get(&format!("branches/{}", self.default))?;
         let revision = tip["commit"]["sha"]
@@ -229,34 +286,9 @@ impl Project {
         let diff = if pr.is_empty() {
             None
         } else {
-            let comparison = env::var("COMPARISON")?;
-            if !sha(&comparison) {
-                return Err("invalid comparison".into());
-            }
-            Some(text(
-                "git",
-                &[
-                    "-C",
-                    "source",
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-renames",
-                    "-U0",
-                    &format!("{comparison}...HEAD"),
-                ],
-            )?)
+            Some(diff("source")?)
         };
         let xml = fs::read_to_string("sonar-coverage.xml")?;
-        if let Some(diff) = &diff {
-            // Scope comes from the default branch, as for the scanner, never the PR.
-            let settings = format!("origin/{}:.sonarcloud.properties", self.default);
-            omitted(
-                &xml,
-                diff,
-                || text("git", &["-C", "source", "show", &settings]).unwrap_or_default(),
-                |p| fs::read_to_string(Path::new("source").join(p)).ok(),
-            )?;
-        }
         let mut paths = expected(&xml, diff.as_deref())?;
         if paths.iter().any(|p| p.ends_with(".rs")) {
             paths.retain(|p| p.ends_with(".rs"));
