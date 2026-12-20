@@ -10,7 +10,7 @@ const SKIPPED: &str =
     "**/tests/**,**/examples/**,**/benches/**,**/tests.rs,**/*_tests.rs,**/*-tests.rs";
 
 /// Source types the reader measures, as Git pathspecs.
-const SOURCES: [&str; 8] = [
+pub(crate) const SOURCES: [&str; 8] = [
     "*.rs", "*.py", "*.js", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.rb",
 ];
 
@@ -39,7 +39,11 @@ fn side(range: Option<&str>, sign: char) -> Result<(u32, u32)> {
         .and_then(|r| r.strip_prefix(sign))
         .ok_or("invalid diff hunk")?;
     let (start, count) = range.split_once(',').unwrap_or((range, "1"));
-    Ok((start.parse()?, count.parse()?))
+    Ok(start
+        .parse()
+        .ok()
+        .zip(count.parse().ok())
+        .ok_or("invalid diff hunk")?)
 }
 
 /// Map each new path to its added line ranges. File headers count only between
@@ -72,12 +76,18 @@ fn changed(diff: &str) -> Result<BTreeMap<&str, Vec<std::ops::Range<u32>>>> {
         } else if header {
             if let Some(path) = line.strip_prefix("+++ ") {
                 // Git appends a tab to a name with a space and quotes a name
-                // with a quotation mark, backslash, tab or newline.
-                if path.starts_with('"') {
-                    return Err("unsupported diff path".into());
-                }
+                // with a quotation mark, backslash, tab or newline, so a
+                // quoted name lacks the `b/` prefix. Lossy decoding turns each
+                // invalid byte into U+FFFD, so 2 names could share one key.
                 let path = path.strip_suffix('\t').unwrap_or(path);
-                file = Some(path.strip_prefix("b/").unwrap_or(path));
+                let path = match path {
+                    "/dev/null" => Some(path),
+                    _ => path.strip_prefix("b/"),
+                };
+                file = Some(
+                    path.filter(|p| !p.contains('\u{FFFD}'))
+                        .ok_or("unsupported diff path")?,
+                );
             }
         } else if !line.starts_with('\\') {
             return Err("invalid diff line".into());
@@ -282,7 +292,10 @@ fn diff(root: &str) -> Result<String> {
         "diff",
         "--text",
         "--no-ext-diff",
+        "--no-textconv",
+        "--no-color",
         "--no-renames",
+        "--inter-hunk-context=0",
         "--dst-prefix=b/",
         "-U0",
         &range,

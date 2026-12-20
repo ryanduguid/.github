@@ -72,7 +72,7 @@ fn run_tests() {
 fn omissions(check: &mut Check<'_>, sha: &str) {
     let vars = [("PR", "7"), ("COMPARISON", sha)];
     let args = ["report", ".", ".", "output.xml"];
-    let call = "-c core.quotePath=false diff --text --no-ext-diff --no-renames --dst-prefix=b/ -U0";
+    let call = "-c core.quotePath=false diff --text --no-ext-diff --no-textconv --no-color --no-renames --inter-hunk-context=0 --dst-prefix=b/ -U0";
     let diff = json!(
         "diff --git a/lib.rs b/lib.rs\n+++ b/lib.rs\n@@ -0,0 +1 @@\n+fn run() {}\ndiff --git a/consts.rs b/consts.rs\n+++ b/consts.rs\n@@ -0,0 +1 @@\n+const X: u8 = 1;\n"
     );

@@ -753,6 +753,7 @@ fn malformed_or_truncated_hunks_fail_closed() {
         // Malformed hunk headers and a hunk without a file header.
         ("@@ -3 +3 @@", "@@ -3 +3", "invalid diff hunk"),
         ("@@ -3 +3 @@", "@@ +3 -3 @@", "invalid diff hunk"),
+        ("@@ -3 +3 @@", "@@ -3 +x @@", "invalid diff hunk"),
         (
             "@@ -3 +3 @@",
             "@@ -3 +4294967295,1 @@",
@@ -768,5 +769,50 @@ fn malformed_or_truncated_hunks_fail_closed() {
         let broken = diff.replacen(from, to, 1);
         assert_ne!(broken, diff);
         assert_eq!(fail(&broken), message, "{to}");
+    }
+    // More lines of one kind than the header counts, and a file header
+    // between 2 hunks of one file.
+    for (hunks, message) in [
+        ("@@ -1 +1,2 @@\n-a\n-b\n+c\n", "invalid diff hunk"),
+        ("@@ -1,2 +1 @@\n-a\n+b\n+c\n", "invalid diff hunk"),
+        (
+            "@@ -1 +1 @@\n-a\n+b\n+++ b/x.rs\n@@ -3 +3 @@\n-c\n+d\n",
+            "invalid diff line",
+        ),
+    ] {
+        let file = format!("diff --git a/x.rs b/x.rs\n+++ b/x.rs\n{hunks}");
+        assert_eq!(fail(&file), message, "{hunks}");
+    }
+}
+
+#[test]
+fn merged_or_unprefixed_names_fail_closed() {
+    // 2 new files as git prints them, one named with U+FFFD and one with the
+    // invalid byte 0xFF in its place: lossy decoding gives both one name.
+    let mut bytes = Vec::new();
+    for name in [&b"src2\xef\xbf\xbd.rs"[..], b"src2\xff.rs"] {
+        bytes.extend([&b"diff --git a/"[..], name, b" b/", name].concat());
+        bytes.extend(b"\nnew file mode 100644\nindex 0000000..fab87b4\n");
+        bytes.extend([&b"--- /dev/null\n+++ b/"[..], name, b"\n"].concat());
+        bytes.extend(b"@@ -0,0 +1 @@\n+fn n() {}\n");
+    }
+    let merged = String::from_utf8_lossy(&bytes);
+    let unprefixed = "diff --git a/x.rs b/x.rs\n--- x.rs\n+++ x.rs\n@@ -0,0 +1 @@\n+fn n() {}\n";
+    let mnemonic = unprefixed.replace("+++ x", "+++ w/x");
+    for diff in [&merged, unprefixed, &mnemonic] {
+        let err = verify::expected("<coverage/>", Some(diff)).unwrap_err();
+        assert_eq!(err.to_string(), "unsupported diff path", "{diff}");
+    }
+}
+
+#[test]
+fn workflow_lists_the_measured_source_types() {
+    // The import workflow repeats the reader's pathspecs in 2 git commands.
+    let workflow = include_str!("../../../.github/workflows/import-coverage.yml");
+    let lists: Vec<_> = workflow.lines().filter(|l| l.contains("'*.rs'")).collect();
+    assert_eq!(lists.len(), 2);
+    for line in lists {
+        let quoted: Vec<_> = line.split('\'').skip(1).step_by(2).collect();
+        assert_eq!(quoted, verify::SOURCES, "{line}");
     }
 }
