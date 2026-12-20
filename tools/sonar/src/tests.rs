@@ -167,8 +167,7 @@ fn union_lines_and_branches_preserves_uncovered_lines() -> Result<()> {
     assert!(xml.contains(r#"covered="true" branchesToCover="2" coveredBranches="1""#));
     assert!(xml.contains(r#"lineNumber="2" covered="false""#));
     assert!(verify::expected(&xml, None)?.contains("src/main.rs"));
-    let changes =
-        |hunk: &str| verify::expected(&xml, Some(&format!("+++ b/src/main.rs\n@@ -1 +{hunk} @@")));
+    let changes = |hunk: &str| verify::expected(&xml, Some(&section("src/main.rs", hunk)));
     assert!(changes("2")?.contains("src/main.rs"));
     assert!(changes("3,9")?.is_empty());
     assert!(changes("1,0")?.is_empty());
@@ -412,11 +411,15 @@ fn daily_check_requires_a_covered_file_in_the_primary_language() -> Result<()> {
     p.confirm(&sha, "", &BTreeSet::from(["index.js".into()]), results)
 }
 
+/// A diff section that adds the lines a `+start[,count]` hunk header counts.
+fn section(path: &str, hunk: &str) -> String {
+    let count = hunk.split_once(',').map_or(Ok(1), |(_, n)| n.parse());
+    let lines = "+x\n".repeat(count.unwrap_or(0));
+    format!("diff --git a/{path} b/{path}\n+++ b/{path}\n@@ -0,0 +{hunk} @@\n{lines}")
+}
+
 fn added(paths: &[&str]) -> String {
-    paths
-        .iter()
-        .map(|p| format!("+++ b/{p}\n@@ -0,0 +1,3 @@\n"))
-        .collect()
+    paths.iter().map(|p| section(p, "1,3")).collect()
 }
 
 fn omitted(diff: &str, settings: &str) -> Result<()> {
@@ -474,7 +477,10 @@ fn pr_with_only_out_of_scope_changes_passes_without_reading_settings() -> Result
     omitted(&outside, "")?;
     let skipped = ["src/tests.rs", "src/io_tests.rs", "src/io-tests.rs"];
     omitted(&added(&skipped), "")?;
-    omitted("+++ b/src/new.rs\n@@ -3 +2,0 @@\n", "")?;
+    omitted(
+        "diff --git a/src/new.rs b/src/new.rs\n+++ b/src/new.rs\n@@ -3 +2,0 @@\n-x\n",
+        "",
+    )?;
     let excluded = added(&["pkg/test_b.py", "pkg/gen1.py"]);
     assert!(omitted(&excluded, "").is_err());
     omitted(
@@ -499,7 +505,10 @@ fn changed_files_without_executable_lines_pass() -> Result<()> {
 
 #[test]
 fn deleted_and_renamed_files_need_only_their_new_path() -> Result<()> {
-    let moved = "--- a/src/old.rs\n+++ /dev/null\n@@ -1,3 +0,0 @@\n--- /dev/null\n+++ b/src/main.rs\n@@ -0,0 +1,3 @@\n";
+    let moved = concat!(
+        "diff --git a/src/old.rs b/src/old.rs\n--- a/src/old.rs\n+++ /dev/null\n@@ -1,3 +0,0 @@\n-x\n-x\n-x\n",
+        "diff --git a/src/main.rs b/src/main.rs\n--- /dev/null\n+++ b/src/main.rs\n@@ -0,0 +1,3 @@\n+x\n+x\n+x\n"
+    );
     omitted(moved, "")?;
     let err = omitted(&moved.replace("src/main.rs", "src/new.rs"), "").unwrap_err();
     assert_eq!(
@@ -527,7 +536,7 @@ fn named_files_without_lines_count_only_for_the_omission_check() -> Result<()> {
     let written = convert("a.lcov", main)?;
     let lcov = format!("SF:src/absent.rs\nend_of_record\n{main}");
     let xml = r#"<coverage><class filename="src/absent.rs"/><class filename="src/main.rs"><line hits="1" number="1"/></class></coverage>"#;
-    let diff = "+++ b/src/absent.rs\n@@ -0,0 +1 @@\n";
+    let diff = &section("src/absent.rs", "1");
     for (name, report) in [("a.lcov", lcov.as_str()), ("c.xml", xml)] {
         assert_eq!(convert(name, report)?, written);
         let names = data(name, report)?.names();
@@ -618,4 +627,192 @@ fn rust_files_that_coverage_cannot_measure_pass() -> Result<()> {
         "coverage report omits changed sources: app/src/hash.rs, app/src/plain.rs"
     );
     Ok(())
+}
+
+#[test]
+fn changed_lines_that_look_like_headers_stay_with_their_file() -> Result<()> {
+    // The added line `++ b/src/other.rs` and removed line `-- a/src/other.rs`.
+    let diff = concat!(
+        "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n",
+        "@@ -1 +1,2 @@\n--- a/src/other.rs\n+++ b/src/other.rs\n+x\n",
+        "@@ -5,0 +7,3 @@ fn main() {\n+x\n+x\n+x\n"
+    );
+    let report = |path: &str| {
+        format!(
+            r#"<coverage version="1"><file path="{path}"><lineToCover lineNumber="8" covered="false"/></file></coverage>"#
+        )
+    };
+    assert_eq!(
+        verify::expected(&report("src/main.rs"), Some(diff))?,
+        BTreeSet::from(["src/main.rs".to_owned()])
+    );
+    assert!(verify::expected(&report("src/other.rs"), Some(diff))?.is_empty());
+    let read = |_: &str| None;
+    verify::omitted(&report("src/main.rs"), diff, String::new, read)?;
+    let err = verify::omitted(&report("src/other.rs"), diff, String::new, read).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: src/main.rs"
+    );
+    Ok(())
+}
+
+#[test]
+fn spaced_paths_keep_their_name_and_quoted_paths_fail_closed() -> Result<()> {
+    // Headers as git prints them: a tab after a name with a space, and
+    // quotes around a name with a quotation mark.
+    let spaced = concat!(
+        "diff --git a/src/my file.rs b/src/my file.rs\nnew file mode 100644\n",
+        "--- /dev/null\n+++ b/src/my file.rs\t\n@@ -0,0 +1 @@\n+fn a() {}\n"
+    );
+    let quoted = concat!(
+        "diff --git \"a/src/q\\\"uote.rs\" \"b/src/q\\\"uote.rs\"\nnew file mode 100644\n",
+        "--- /dev/null\n+++ \"b/src/q\\\"uote.rs\"\n@@ -0,0 +1 @@\n+fn b() {}\n"
+    );
+    let report = |path: &str| {
+        format!(
+            r#"<coverage version="1"><file path="{path}"><lineToCover lineNumber="1" covered="false"/></file></coverage>"#
+        )
+    };
+    let (main, read) = (report("src/main.rs"), |_: &str| None);
+    assert_eq!(
+        verify::expected(&report("src/my file.rs"), Some(spaced))?,
+        BTreeSet::from(["src/my file.rs".to_owned()])
+    );
+    verify::omitted(&report("src/my file.rs"), spaced, String::new, read)?;
+    let err = verify::omitted(&main, spaced, String::new, read).unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: src/my file.rs"
+    );
+    for result in [
+        verify::expected(&main, Some(quoted)).map(drop),
+        verify::omitted(&main, quoted, String::new, read),
+    ] {
+        assert_eq!(result.unwrap_err().to_string(), "unsupported diff path");
+    }
+    Ok(())
+}
+
+/// A deleted, a changed, a new and a mode-only file, with omitted hunk counts.
+const STRUCTURED: &str = concat!(
+    "diff --git a/src/gone.rs b/src/gone.rs\ndeleted file mode 100644\n",
+    "--- a/src/gone.rs\n+++ /dev/null\n@@ -1,2 +0,0 @@\n-fn gone() {}\n-\n",
+    "diff --git a/src/main.rs b/src/main.rs\n--- a/src/main.rs\n+++ b/src/main.rs\n",
+    "@@ -3 +3 @@\n-old\n\\ No newline at end of file\n+new\n\\ No newline at end of file\n",
+    "@@ -9,0 +10,2 @@ fn main() {\n+a\n+b\n",
+    "diff --git a/src/new.rs b/src/new.rs\nnew file mode 100644\n",
+    "--- /dev/null\n+++ b/src/new.rs\n@@ -0,0 +1 @@\n+fn new() {}\n",
+    "diff --git a/src/mode.rs b/src/mode.rs\nold mode 100644\nnew mode 100755\n"
+);
+
+#[test]
+fn hunks_follow_git_diff_structure() -> Result<()> {
+    let measured = |lines: &[(&str, u32)]| {
+        let files: String = lines
+            .iter()
+            .map(|(p, n)| {
+                format!(
+                    r#"<file path="{p}"><lineToCover lineNumber="{n}" covered="false"/></file>"#
+                )
+            })
+            .collect();
+        verify::expected(
+            &format!(r#"<coverage version="1">{files}</coverage>"#),
+            Some(STRUCTURED),
+        )
+    };
+    let all = [
+        ("src/gone.rs", 1),
+        ("src/main.rs", 3),
+        ("src/new.rs", 1),
+        ("src/mode.rs", 1),
+    ];
+    let found = BTreeSet::from(["src/main.rs".to_owned(), "src/new.rs".to_owned()]);
+    assert_eq!(measured(&all)?, found);
+    assert_eq!(measured(&[("src/main.rs", 11)])?.len(), 1);
+    assert!(measured(&[("src/main.rs", 4), ("src/main.rs", 12)])?.is_empty());
+    Ok(())
+}
+
+#[test]
+fn malformed_or_truncated_hunks_fail_closed() {
+    let diff = STRUCTURED;
+    let fail = |diff: &str| {
+        verify::expected("<coverage/>", Some(diff))
+            .unwrap_err()
+            .to_string()
+    };
+    let end = diff.find("+fn new()").unwrap();
+    assert_eq!(fail(&diff[..end]), "truncated diff hunk");
+    for (from, to, message) in [
+        // A hunk cut short by the next file, a context line and an extra line.
+        ("-\n", "", "invalid diff hunk"),
+        ("+a\n", " a\n", "invalid diff hunk"),
+        ("+b\n", "+b\n+c\n", "invalid diff line"),
+        // Malformed hunk headers and a hunk without a file header.
+        ("@@ -3 +3 @@", "@@ -3 +3", "invalid diff hunk"),
+        ("@@ -3 +3 @@", "@@ +3 -3 @@", "invalid diff hunk"),
+        ("@@ -3 +3 @@", "@@ -3 +x @@", "invalid diff hunk"),
+        (
+            "@@ -3 +3 @@",
+            "@@ -3 +4294967295,1 @@",
+            "invalid diff range",
+        ),
+        ("+++ b/src/new.rs\n", "", "diff hunk outside a file"),
+        (
+            &diff[..diff.find("@@ -1,2").unwrap()],
+            "",
+            "diff hunk outside a file",
+        ),
+    ] {
+        let broken = diff.replacen(from, to, 1);
+        assert_ne!(broken, diff);
+        assert_eq!(fail(&broken), message, "{to}");
+    }
+    // More lines of one kind than the header counts, and a file header
+    // between 2 hunks of one file.
+    for (hunks, message) in [
+        ("@@ -1 +1,2 @@\n-a\n-b\n+c\n", "invalid diff hunk"),
+        ("@@ -1,2 +1 @@\n-a\n+b\n+c\n", "invalid diff hunk"),
+        (
+            "@@ -1 +1 @@\n-a\n+b\n+++ b/x.rs\n@@ -3 +3 @@\n-c\n+d\n",
+            "invalid diff line",
+        ),
+    ] {
+        let file = format!("diff --git a/x.rs b/x.rs\n+++ b/x.rs\n{hunks}");
+        assert_eq!(fail(&file), message, "{hunks}");
+    }
+}
+
+#[test]
+fn merged_or_unprefixed_names_fail_closed() {
+    // 2 new files as git prints them, one named with U+FFFD and one with the
+    // invalid byte 0xFF in its place: lossy decoding gives both one name.
+    let mut bytes = Vec::new();
+    for name in [&b"src2\xef\xbf\xbd.rs"[..], b"src2\xff.rs"] {
+        bytes.extend([&b"diff --git a/"[..], name, b" b/", name].concat());
+        bytes.extend(b"\nnew file mode 100644\nindex 0000000..fab87b4\n");
+        bytes.extend([&b"--- /dev/null\n+++ b/"[..], name, b"\n"].concat());
+        bytes.extend(b"@@ -0,0 +1 @@\n+fn n() {}\n");
+    }
+    let merged = String::from_utf8_lossy(&bytes);
+    let unprefixed = "diff --git a/x.rs b/x.rs\n--- x.rs\n+++ x.rs\n@@ -0,0 +1 @@\n+fn n() {}\n";
+    let mnemonic = unprefixed.replace("+++ x", "+++ w/x");
+    for diff in [&merged, unprefixed, &mnemonic] {
+        let err = verify::expected("<coverage/>", Some(diff)).unwrap_err();
+        assert_eq!(err.to_string(), "unsupported diff path", "{diff}");
+    }
+}
+
+#[test]
+fn workflow_lists_the_measured_source_types() {
+    // The import workflow repeats the reader's pathspecs in 2 git commands.
+    let workflow = include_str!("../../../.github/workflows/import-coverage.yml");
+    let lists: Vec<_> = workflow.lines().filter(|l| l.contains("'*.rs'")).collect();
+    assert_eq!(lists.len(), 2);
+    for line in lists {
+        let quoted: Vec<_> = line.split('\'').skip(1).step_by(2).collect();
+        assert_eq!(quoted, verify::SOURCES, "{line}");
+    }
 }

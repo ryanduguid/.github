@@ -65,15 +65,16 @@ fn run_tests() {
     companion_reports(&mut check, &sha);
     grouped_reports(&mut check, &sha);
     omissions(&mut check, &sha);
+    binary_diffs(&mut check, &sha);
     fs::remove_dir_all(root).unwrap();
 }
 
 fn omissions(check: &mut Check<'_>, sha: &str) {
     let vars = [("PR", "7"), ("COMPARISON", sha)];
     let args = ["report", ".", ".", "output.xml"];
-    let call = "-c core.quotePath=false diff --text --no-ext-diff --no-renames --dst-prefix=b/ -U0";
+    let call = "-c core.quotePath=false diff --text --no-ext-diff --no-textconv --no-color --no-renames --inter-hunk-context=0 --dst-prefix=b/ -U0";
     let diff = json!(
-        "+++ b/lib.rs\n@@ -0,0 +1 @@\n+fn run() {}\n+++ b/consts.rs\n@@ -0,0 +1 @@\n+const X: u8 = 1;\n"
+        "diff --git a/lib.rs b/lib.rs\n+++ b/lib.rs\n@@ -0,0 +1 @@\n+fn run() {}\ndiff --git a/consts.rs b/consts.rs\n+++ b/consts.rs\n@@ -0,0 +1 @@\n+const X: u8 = 1;\n"
     );
     let err = check(
         &args,
@@ -89,6 +90,37 @@ fn omissions(check: &mut Check<'_>, sha: &str) {
         &[(call, diff), ("show origin/main:.sonarcloud", excluded)],
         true,
     );
+}
+
+/// Binary and other non-UTF-8 content in the diff must not fail either step.
+fn binary_diffs(check: &mut Check<'_>, sha: &str) {
+    let call = format!("-U0 {sha}...HEAD -- *.rs *.py *.js *.mjs *.cjs *.ts *.tsx *.rb");
+    let mut diff =
+        b"diff --git a/book.xlsx b/book.xlsx\n--- a/book.xlsx\n+++ b/book.xlsx\n".to_vec();
+    diff.extend(b"@@ -1 +1 @@\n-PK\x03\x04\xff\xfe\n+PK\x03\x04\x00\x9c\n");
+    diff.extend(
+        b"diff --git a/lib.rs b/lib.rs\n+++ b/lib.rs\n@@ -0,0 +1 @@\n+fn run() {} // \xe9\n",
+    );
+    let vars = [("PR", "7"), ("COMPARISON", sha)];
+    let args = ["report", ".", ".", "output.xml"];
+    let err = check(
+        &args,
+        &vars,
+        &[(call.as_str(), json!(diff)), ("show", json!("failure"))],
+        false,
+    );
+    assert!(err.contains("omits changed sources: lib.rs\""), "{err}");
+    let excluded = json!("sonar.exclusions=lib.rs\n");
+    check(
+        &args,
+        &vars,
+        &[
+            (call.as_str(), json!(diff)),
+            ("show origin/main:", excluded),
+        ],
+        true,
+    );
+    check(&["verify"], &vars, &[(call.as_str(), json!(diff))], true);
 }
 
 fn prepare(
@@ -123,10 +155,13 @@ fn prepare(
     }
     for (i, (cmd, data)) in responses.iter().enumerate() {
         fs::write(dir.join(format!("call{i}")), cmd).unwrap();
-        let bytes = data
-            .as_str()
-            .map(str::to_owned)
-            .unwrap_or_else(|| data.to_string());
+        // A reply given as a byte array is written raw, so it can hold invalid UTF-8.
+        let bytes = serde_json::from_value::<Vec<u8>>(data.clone()).unwrap_or_else(|_| {
+            data.as_str()
+                .map(str::to_owned)
+                .unwrap_or_else(|| data.to_string())
+                .into_bytes()
+        });
         fs::write(dir.join(format!("reply{i}")), bytes).unwrap();
     }
 }
@@ -239,7 +274,10 @@ fn publication(check: &mut Check<'_>, sha: &str) {
         let mut replies = Vec::new();
         let prefix = if is_pr {
             vars.extend([("PR", "7"), ("COMPARISON", sha)]);
-            replies.push(("diff", json!("+++ b/app.rs\n@@ -0,0 +1 @@\n+line\n")));
+            replies.push((
+                "diff",
+                json!("diff --git a/app.rs b/app.rs\n+++ b/app.rs\n@@ -0,0 +1 @@\n+line\n"),
+            ));
             replies.push((
                 "project_pull_requests/list",
                 json!({"pullRequests":[{"key":"7","commit":{"sha":sha}}]}),
@@ -284,7 +322,10 @@ fn invalid_inputs(check: &mut Check<'_>, sha: &str) {
     check(
         &["verify"],
         &[("PR", "7"), ("COMPARISON", sha)],
-        &[("diff", json!("+++ b/app.rs\n@@ -0,0 +1 @@\n+text\n"))],
+        &[(
+            "diff",
+            json!("diff --git a/app.rs b/app.rs\n+++ b/app.rs\n@@ -0,0 +1 @@\n+text\n"),
+        )],
         true,
     );
     check(&["report", ".", ".", "output.xml"], &[], &[], true);

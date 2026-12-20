@@ -41,9 +41,11 @@ default branch analysis scope and the reviewed project key.
 A live scan fails on missing or zero coverage. A pull request may have no
 coverable changes when both the report and the service show none. It fails
 when its report leaves out a changed source that has added lines and sits
-beside a reported file of the same type. A file the report names without line
-records counts as present. Tests, examples, benchmarks, test modules and build
-scripts outside a `src` directory are exempt, as are Rust files without a
+beside a reported file of the same type. The check reads only measured source
+types from the diff: `.rs`, `.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx` and
+`.rb` files. A file the report names without line records counts as present.
+Tests, examples, benchmarks, test modules and build scripts outside a `src`
+directory are exempt, as are Rust files without a
 function body, files with a `#![cfg(...)]` attribute and modules declared
 under a single-line `cfg` attribute in `lib.rs`, `main.rs`, `mod.rs` or the
 parent `{dir}.rs`. The check also applies `sonar.exclusions`,
