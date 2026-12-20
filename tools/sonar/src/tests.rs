@@ -411,3 +411,211 @@ fn daily_check_requires_a_covered_file_in_the_primary_language() -> Result<()> {
     p.confirm(&sha, "", &BTreeSet::new(), results)?;
     p.confirm(&sha, "", &BTreeSet::from(["index.js".into()]), results)
 }
+
+fn added(paths: &[&str]) -> String {
+    paths
+        .iter()
+        .map(|p| format!("+++ b/{p}\n@@ -0,0 +1,3 @@\n"))
+        .collect()
+}
+
+fn omitted(diff: &str, settings: &str) -> Result<()> {
+    let xml = concat!(
+        r#"<coverage version="1"><file path="src/main.rs"><lineToCover lineNumber="1" covered="true"/></file>"#,
+        r#"<file path="src/unix/io.rs"><lineToCover lineNumber="1" covered="true"/></file>"#,
+        r#"<file path="pkg/__init__.py"></file><file path="pkg/a.py"><lineToCover lineNumber="1" covered="false"/></file></coverage>"#
+    );
+    let sources = std::collections::BTreeMap::from([
+        ("src/new.rs", "use std::io;\nfn run() -> u8 {\n    1\n}\n"),
+        (
+            "src/tables.rs",
+            "pub const RATES: [u8; 2] = [1, 2];\npub type Hook = fn(u8);\npub fn declared();\n// defn x {\n// fn x",
+        ),
+        (
+            "src/lib.rs",
+            "mod new;\n#[cfg(windows)]\n#[allow(dead_code)]\nmod windows;\npub mod tables;\n#[cfg(unix)]\nmod unix;\n",
+        ),
+        ("src/windows.rs", "fn open() {}\n"),
+        ("src/unix/mod.rs", "fn open() {}\n"),
+        ("src/gone.rs", "fn gone() {}\n"),
+    ]);
+    verify::omitted(
+        xml,
+        diff,
+        || settings.to_owned(),
+        |p| sources.get(p).map(|s| s.to_string()),
+    )
+}
+
+#[test]
+fn pr_fails_when_the_report_omits_a_changed_measured_source() {
+    for (paths, named) in [
+        (&["src/new.rs"][..], "src/new.rs"),
+        (&["pkg/b.py", "src/gone.rs"], "pkg/b.py, src/gone.rs"),
+    ] {
+        let err = omitted(&added(paths), "").unwrap_err().to_string();
+        assert_eq!(
+            err,
+            format!("coverage report omits changed sources: {named}")
+        );
+    }
+}
+
+#[test]
+fn pr_with_only_out_of_scope_changes_passes_without_reading_settings() -> Result<()> {
+    let outside = added(&[
+        "README.md",
+        "docs/x.py",
+        "tools/other/main.rs",
+        "src/main.rs",
+    ]);
+    let xml = r#"<coverage version="1"><file path="src/main.rs"/></coverage>"#;
+    verify::omitted(xml, &outside, || unreachable!(), |_| unreachable!())?;
+    omitted(&outside, "")?;
+    let skipped = ["src/tests.rs", "src/io_tests.rs", "src/io-tests.rs"];
+    omitted(&added(&skipped), "")?;
+    omitted("+++ b/src/new.rs\n@@ -3 +2,0 @@\n", "")?;
+    let excluded = added(&["pkg/test_b.py", "pkg/gen1.py"]);
+    assert!(omitted(&excluded, "").is_err());
+    omitted(
+        &excluded,
+        "# scope\nsonar.python.version=3.14\nsonar.exclusions=**/test_*.py,\nsonar.coverage.exclusions = pkg/gen?.py\n",
+    )
+}
+
+#[test]
+fn changed_files_without_executable_lines_pass() -> Result<()> {
+    omitted(
+        &added(&[
+            "src/tables.rs",
+            "src/lib.rs",
+            "src/windows.rs",
+            "src/unix/mod.rs",
+            "pkg/__init__.py",
+        ]),
+        "",
+    )
+}
+
+#[test]
+fn deleted_and_renamed_files_need_only_their_new_path() -> Result<()> {
+    let moved = "--- a/src/old.rs\n+++ /dev/null\n@@ -1,3 +0,0 @@\n--- /dev/null\n+++ b/src/main.rs\n@@ -0,0 +1,3 @@\n";
+    omitted(moved, "")?;
+    let err = omitted(&moved.replace("src/main.rs", "src/new.rs"), "").unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: src/new.rs"
+    );
+    Ok(())
+}
+
+#[test]
+fn malformed_reports_or_diffs_still_fail_closed() {
+    let read = |_: &str| None;
+    for (xml, diff) in [
+        ("<coverage", "+++ b/src/main.rs\n@@ -0,0 +1 @@\n"),
+        (r#"<coverage><file/></coverage>"#, ""),
+        (r#"<coverage version="1"/>"#, "+++ b/x\n@@ -1 +bad @@\n"),
+    ] {
+        assert!(verify::omitted(xml, diff, String::new, read).is_err());
+    }
+}
+
+#[test]
+fn named_files_without_lines_count_only_for_the_omission_check() -> Result<()> {
+    let main = "SF:src/main.rs\nDA:1,1\nend_of_record\n";
+    let written = convert("a.lcov", main)?;
+    let lcov = format!("SF:src/absent.rs\nend_of_record\n{main}");
+    let xml = r#"<coverage><class filename="src/absent.rs"/><class filename="src/main.rs"><line hits="1" number="1"/></class></coverage>"#;
+    let diff = "+++ b/src/absent.rs\n@@ -0,0 +1 @@\n";
+    for (name, report) in [("a.lcov", lcov.as_str()), ("c.xml", xml)] {
+        assert_eq!(convert(name, report)?, written);
+        let names = data(name, report)?.names();
+        verify::omitted(&names, diff, || unreachable!(), |_| unreachable!())?;
+    }
+    assert!(verify::omitted(&written, diff, String::new, |_| None).is_err());
+    Ok(())
+}
+
+/// Check added files against a report that measures a file in each folder.
+fn scoped(paths: &[&str], settings: &str) -> Result<()> {
+    let xml = concat!(
+        r#"<coverage version="1"><file path="crate/tests/a.rs"/><file path="crate/examples/a.rs"/>"#,
+        r#"<file path="crate/benches/a.rs"/><file path="tool/main.rs"/><file path="tool/src/main.rs"/>"#,
+        r#"<file path="app/src/main.rs"/><file path="app/src/net/udp.rs"/><file path="pkg/a.py"/></coverage>"#
+    );
+    let body = "fn run() {}\n";
+    let sources = std::collections::BTreeMap::from([
+        ("tool/src/build.rs", body),
+        (
+            "app/src/main.rs",
+            concat!(
+                "#[cfg(unix)]\nmod cli;\n#[cfg(windows)]\n/// Shell.\n// Note.\nmod shell;\n",
+                "// cfg(unix) helpers\nmod plain;\nmod win;\nfn main() {}\n"
+            ),
+        ),
+        ("app/src/cli.rs", body),
+        ("app/src/shell.rs", body),
+        ("app/src/plain.rs", body),
+        ("app/src/win.rs", "#![cfg(windows)]\nfn open() {}\n"),
+        ("app/src/net.rs", "#[cfg(unix)]\nmod tcp;\n"),
+        ("app/src/net/tcp.rs", body),
+        (
+            "app/src/hash.rs",
+            "pub fn digest(d: &[u8]) -> [u8; 32] {\n    [d[0]; 32]\n}\n",
+        ),
+        (
+            "app/src/hook.rs",
+            "pub type Hook = fn (&[u8]) -> [u8; 32];\npub struct Digest {}\n",
+        ),
+        (
+            "app/src/docs.rs",
+            "//! ```\n//! fn main() { run(); }\n//! ```\n/// fn helper() {}\npub const X: u8 = 1;\n",
+        ),
+    ]);
+    verify::omitted(
+        xml,
+        &added(paths),
+        || settings.to_owned(),
+        |p| sources.get(p).map(|s| s.to_string()),
+    )
+}
+
+#[test]
+fn skipped_paths_are_decided_by_their_patterns() -> Result<()> {
+    let skipped = [
+        "crate/tests/b.rs",
+        "crate/examples/b.rs",
+        "crate/benches/b.rs",
+        "tool/build.rs",
+    ];
+    scoped(&skipped, "")?;
+    let err = scoped(&["tool/src/build.rs"], "").unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: tool/src/build.rs"
+    );
+    assert!(scoped(&["pkg/check_b.py"], "").is_err());
+    scoped(&["pkg/check_b.py"], "sonar.test.inclusions=**/check_*.py\n")
+}
+
+#[test]
+fn rust_files_that_coverage_cannot_measure_pass() -> Result<()> {
+    scoped(
+        &[
+            "app/src/cli.rs",
+            "app/src/shell.rs",
+            "app/src/win.rs",
+            "app/src/net/tcp.rs",
+            "app/src/hook.rs",
+            "app/src/docs.rs",
+        ],
+        "",
+    )?;
+    let err = scoped(&["app/src/plain.rs", "app/src/hash.rs"], "").unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: app/src/hash.rs, app/src/plain.rs"
+    );
+    Ok(())
+}

@@ -86,7 +86,10 @@ impl Coverage {
                 if file.is_some() {
                     return Err("unterminated source record".into());
                 }
-                file = Some(relative(path, repo)?);
+                // Remember a named file without line records for the omission check.
+                let path = relative(path, repo)?;
+                self.0.entry(path.clone()).or_default();
+                file = Some(path);
             } else if let Some(data) = row.strip_prefix("DA:") {
                 let mut fields = data.split(',');
                 let line = field(&mut fields)?.parse()?;
@@ -153,18 +156,14 @@ impl Coverage {
             } else {
                 format!("{prefix}/{name}")
             };
+            let lines = self.0.entry(path).or_default();
             for row in class.descendants().filter(|n| n.has_tag_name("line")) {
                 let line = row.attribute("number").ok_or("missing line")?.parse()?;
                 let hits = row
                     .attribute("hits")
                     .ok_or("missing hits")?
                     .parse::<u64>()?;
-                let l = self
-                    .0
-                    .entry(path.clone())
-                    .or_default()
-                    .entry(line)
-                    .or_default();
+                let l = lines.entry(line).or_default();
                 l.covered |= hits > 0;
                 if let Some(cov) = row.attribute("condition-coverage") {
                     l.conditions = l.conditions.max(branch_counts(cov)?);
@@ -178,22 +177,27 @@ impl Coverage {
         Ok(())
     }
 
+    /// Every file the reports name, including those without line records.
+    pub(crate) fn names(&self) -> String {
+        let files: String = self
+            .0
+            .keys()
+            .map(|file| format!("<file path=\"{}\"/>", escape(file)))
+            .collect();
+        format!("<coverage version=\"1\">{files}</coverage>")
+    }
+
     pub(crate) fn write(&self, root: &Path, mut out: impl Write) -> Result<BTreeSet<String>> {
         let mut covered = BTreeSet::new();
         writeln!(out, "<coverage version=\"1\">")?;
-        for (file, lines) in &self.0 {
+        for (file, lines) in self.0.iter().filter(|(_, lines)| !lines.is_empty()) {
             let path = root.join(file);
             if !path.is_file() || path.canonicalize()? != path {
                 return Err("report source absent from verified tree".into());
             }
             let source = std::fs::read(&path)?;
             let length = source.split_inclusive(|b| *b == b'\n').count();
-            let name = file
-                .replace('&', "&amp;")
-                .replace('"', "&quot;")
-                .replace('<', "&lt;")
-                .replace('>', "&gt;");
-            writeln!(out, "<file path=\"{name}\">")?;
+            writeln!(out, "<file path=\"{}\">", escape(file))?;
             for (&n, l) in lines {
                 if n == 0 || n as usize > length {
                     return Err("invalid coverage line number".into());
@@ -212,6 +216,13 @@ impl Coverage {
         }
         Ok(covered)
     }
+}
+
+fn escape(name: &str) -> String {
+    name.replace('&', "&amp;")
+        .replace('"', "&quot;")
+        .replace('<', "&lt;")
+        .replace('>', "&gt;")
 }
 
 fn branch_counts(cov: &str) -> Result<(u32, u32)> {

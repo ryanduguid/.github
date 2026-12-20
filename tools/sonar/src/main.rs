@@ -65,8 +65,8 @@ impl Project {
         let response = command("gh", &["api", &format!("repos/{}/{path}", self.repo)])?;
         Ok(serde_json::from_slice(&response)?)
     }
-    fn import(&self, root: &Path, reports: &Path, output: &Path) -> Result<()> {
-        let root = root.canonicalize()?;
+    fn import(&self, source: &Path, reports: &Path, output: &Path) -> Result<()> {
+        let root = source.canonicalize()?;
         let mut data = report::Coverage::default();
         for file in fs::read_dir(reports)? {
             let file = file?;
@@ -78,13 +78,16 @@ impl Project {
             }
         }
         let files = data.write(&root, std::io::BufWriter::new(fs::File::create(output)?))?;
+        let pr = env::var("PR").unwrap_or_default();
+        if !pr.is_empty() {
+            self.omissions(source, &data.names())?;
+        }
         let ext = if self.repo == "yungSNAT/homebrew-tap" {
             ".rb"
         } else {
             ".rs"
         };
-        if env::var("PR").unwrap_or_default().is_empty() && !files.iter().any(|s| s.ends_with(ext))
-        {
+        if pr.is_empty() && !files.iter().any(|s| s.ends_with(ext)) {
             return Err("no covered application files in the primary language".into());
         }
         println!("Validated {} covered files for {}", files.len(), self.repo);

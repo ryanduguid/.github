@@ -39,8 +39,20 @@ before requesting short-lived project authentication. The scanner uses the
 default branch analysis scope and the reviewed project key.
 
 A live scan fails on missing or zero coverage. A pull request may have no
-coverable changes when both the report and the service show none. A daily
-check compares the published revision with the default branch and requires
+coverable changes when both the report and the service show none. It fails
+when its report leaves out a changed source that has added lines and sits
+beside a reported file of the same type. A file the report names without line
+records counts as present. Tests, examples, benchmarks, test modules and build
+scripts outside a `src` directory are exempt, as are Rust files without a
+function body, files with a `#![cfg(...)]` attribute and modules declared
+under a single-line `cfg` attribute in `lib.rs`, `main.rs`, `mod.rs` or the
+parent `{dir}.rs`. The check also applies `sonar.exclusions`,
+`sonar.test.inclusions` and `sonar.coverage.exclusions` when they are
+single-line `key=value` comma lists in `.sonarcloud.properties` on the default
+branch. It does not see exclusions set only in SonarCloud's web settings or
+modules gated through `cfg_if!`, `cfg_attr(..., path = ...)`, attributes that
+span several lines or inline parent modules. Exclude such files in the default
+branch's `.sonarcloud.properties`. A daily check compares the published revision with the default branch and requires
 positive coverage on a primary-language file even if the producer stops running.
 
 ## Check a change

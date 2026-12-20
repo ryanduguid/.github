@@ -1,5 +1,13 @@
 use super::{Project, Result, Value, command, env, fs, sha, text};
-use std::collections::{BTreeMap, BTreeSet};
+use std::{
+    cell::LazyCell,
+    collections::{BTreeMap, BTreeSet},
+    path::Path,
+};
+
+/// Tests, examples, benchmarks and test modules that the coverage tools skip.
+const SKIPPED: &str =
+    "**/tests/**,**/examples/**,**/benches/**,**/tests.rs,**/*_tests.rs,**/*-tests.rs";
 
 fn get(path: &str) -> Result<Value> {
     let url = format!("https://sonarcloud.io/api/{path}");
@@ -73,7 +81,192 @@ pub(crate) fn expected(xml: &str, diff: Option<&str>) -> Result<BTreeSet<String>
     Ok(paths)
 }
 
+/// Match one path segment against a pattern with `*` and `?`.
+fn wildcard(pattern: &[u8], name: &[u8]) -> bool {
+    match (pattern.split_first(), name.split_first()) {
+        (Some((b'*', rest)), _) => {
+            wildcard(rest, name) || (!name.is_empty() && wildcard(pattern, &name[1..]))
+        }
+        (Some((&p, rest)), Some((&n, tail))) => (p == b'?' || p == n) && wildcard(rest, tail),
+        (p, n) => p.is_none() && n.is_none(),
+    }
+}
+
+/// Match path segments against a pattern whose `**` spans any number of them.
+fn glob(pattern: &[&str], path: &[&str]) -> bool {
+    match (pattern.split_first(), path.split_first()) {
+        (Some((&"**", rest)), _) => {
+            glob(rest, path) || (!path.is_empty() && glob(pattern, &path[1..]))
+        }
+        (Some((p, rest)), Some((n, tail))) => {
+            wildcard(p.as_bytes(), n.as_bytes()) && glob(rest, tail)
+        }
+        (p, n) => p.is_none() && n.is_none(),
+    }
+}
+
+/// Apply the skipped paths and the default branch's Sonar scope settings.
+/// A build script is skipped unless it sits under a `src` directory.
+fn excluded(settings: &str, path: &str) -> bool {
+    let path: Vec<_> = path.split('/').collect();
+    let keys = [
+        "sonar.exclusions",
+        "sonar.test.inclusions",
+        "sonar.coverage.exclusions",
+    ];
+    let patterns = settings
+        .lines()
+        .filter_map(|row| row.split_once('='))
+        .filter(|(key, _)| keys.contains(&key.trim()))
+        .map(|(_, value)| value);
+    (path.last() == Some(&"build.rs") && !path.contains(&"src"))
+        || [SKIPPED]
+            .into_iter()
+            .chain(patterns)
+            .flat_map(|value| value.split(','))
+            .any(|p| glob(&p.trim().split('/').collect::<Vec<_>>(), &path))
+}
+
+/// Rust coverage omits files without a function body. Comment lines are
+/// ignored, as is a `;` inside an array type such as `[u8; 32]`.
+fn has_body(text: &str) -> bool {
+    let text = text
+        .lines()
+        .filter(|l| !l.trim_start().starts_with("//"))
+        .collect::<Vec<_>>()
+        .join("\n");
+    text.match_indices("fn ").any(|(i, _)| {
+        let mut depth = 0;
+        !text[..i].ends_with(|c: char| c.is_alphanumeric() || c == '_')
+            && text[i..].chars().find(|&c| {
+                match c {
+                    '[' => depth += 1,
+                    ']' => depth -= 1,
+                    _ => (),
+                }
+                c == '{' || c == '}' || (c == ';' && depth <= 0)
+            }) == Some('{')
+    })
+}
+
+/// Whether a parent module declares this Rust file under a `cfg` attribute.
+fn gated(path: &str, read: &impl Fn(&str) -> Option<String>) -> bool {
+    let (dir, file) = path.rsplit_once('/').unwrap_or(("", path));
+    let (dir, name) = match file.strip_suffix(".rs").unwrap_or(file) {
+        "mod" => dir.rsplit_once('/').unwrap_or(("", dir)),
+        name => (dir, name),
+    };
+    let declaration = format!("mod {name};");
+    let parents = [
+        format!("{dir}/lib.rs"),
+        format!("{dir}/main.rs"),
+        format!("{dir}/mod.rs"),
+        format!("{dir}.rs"),
+    ];
+    parents
+        .iter()
+        .filter_map(|p| read(p.trim_start_matches('/')))
+        .any(|text| {
+            let lines: Vec<_> = text.lines().map(str::trim).collect();
+            lines.iter().enumerate().any(|(i, line)| {
+                line.ends_with(&declaration)
+                    && lines[..i]
+                        .iter()
+                        .rev()
+                        .take_while(|l| l.starts_with("#[") || l.starts_with("//"))
+                        .filter(|l| l.starts_with("#["))
+                        .chain([line])
+                        .any(|l| l.contains("cfg("))
+            })
+        })
+}
+
+/// Fail when the report leaves out a changed source in a directory it measures.
+pub(crate) fn omitted(
+    xml: &str,
+    diff: &str,
+    settings: impl FnOnce() -> String,
+    read: impl Fn(&str) -> Option<String>,
+) -> Result<()> {
+    let report = roxmltree::Document::parse(xml)?;
+    let mut reported = BTreeSet::new();
+    for file in report
+        .root_element()
+        .children()
+        .filter(|n| n.has_tag_name("file"))
+    {
+        reported.insert(Path::new(file.attribute("path").ok_or("missing path")?));
+    }
+    let settings = LazyCell::new(settings);
+    let mut missing: Vec<_> = changed(diff)?
+        .into_iter()
+        .filter(|(path, ranges)| {
+            let path = Path::new(path);
+            ranges.iter().any(|r| !r.is_empty())
+                && !reported.contains(path)
+                && reported
+                    .iter()
+                    .any(|r| r.parent() == path.parent() && r.extension() == path.extension())
+        })
+        .map(|(path, _)| path)
+        .collect();
+    missing.retain(|path| {
+        !excluded(&settings, path)
+            && (!path.ends_with(".rs")
+                || read(path).is_none_or(|text| {
+                    has_body(&text) && !text.contains("#![cfg(") && !gated(path, &read)
+                }))
+    });
+    if !missing.is_empty() {
+        return Err(format!(
+            "coverage report omits changed sources: {}",
+            missing.join(", ")
+        )
+        .into());
+    }
+    Ok(())
+}
+
+/// Read the pull request's changes without its Git attributes or the runner's
+/// diff settings, so that every changed file appears under its own name.
+fn diff(root: &str) -> Result<String> {
+    let comparison = env::var("COMPARISON")?;
+    if !sha(&comparison) {
+        return Err("invalid comparison".into());
+    }
+    text(
+        "git",
+        &[
+            "-C",
+            root,
+            "-c",
+            "core.quotePath=false",
+            "diff",
+            "--text",
+            "--no-ext-diff",
+            "--no-renames",
+            "--dst-prefix=b/",
+            "-U0",
+            &format!("{comparison}...HEAD"),
+        ],
+    )
+}
+
 impl Project {
+    /// Check a pull request's report, including the files it names without
+    /// line records, before those files are left out of the written report.
+    pub(super) fn omissions(&self, root: &Path, names: &str) -> Result<()> {
+        let tree = root.to_string_lossy();
+        // Scope comes from the default branch, as for the scanner, never the PR.
+        let settings = format!("origin/{}:.sonarcloud.properties", self.default);
+        omitted(
+            names,
+            &diff(&tree)?,
+            || text("git", &["-C", &tree, "show", &settings]).unwrap_or_default(),
+            |p| fs::read_to_string(root.join(p)).ok(),
+        )
+    }
+
     pub(super) fn health(&self) -> Result<()> {
         let tip = self.get(&format!("branches/{}", self.default))?;
         let revision = tip["commit"]["sha"]
@@ -93,22 +286,7 @@ impl Project {
         let diff = if pr.is_empty() {
             None
         } else {
-            let comparison = env::var("COMPARISON")?;
-            if !sha(&comparison) {
-                return Err("invalid comparison".into());
-            }
-            Some(text(
-                "git",
-                &[
-                    "-C",
-                    "source",
-                    "diff",
-                    "--no-ext-diff",
-                    "--no-renames",
-                    "-U0",
-                    &format!("{comparison}...HEAD"),
-                ],
-            )?)
+            Some(diff("source")?)
         };
         let xml = fs::read_to_string("sonar-coverage.xml")?;
         let mut paths = expected(&xml, diff.as_deref())?;
