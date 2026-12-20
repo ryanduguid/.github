@@ -86,7 +86,10 @@ impl Coverage {
                 if file.is_some() {
                     return Err("unterminated source record".into());
                 }
-                file = Some(relative(path, repo)?);
+                // Keep a named file without line records: it has nothing to cover.
+                let path = relative(path, repo)?;
+                self.0.entry(path.clone()).or_default();
+                file = Some(path);
             } else if let Some(data) = row.strip_prefix("DA:") {
                 let mut fields = data.split(',');
                 let line = field(&mut fields)?.parse()?;
@@ -153,18 +156,14 @@ impl Coverage {
             } else {
                 format!("{prefix}/{name}")
             };
+            let lines = self.0.entry(path).or_default();
             for row in class.descendants().filter(|n| n.has_tag_name("line")) {
                 let line = row.attribute("number").ok_or("missing line")?.parse()?;
                 let hits = row
                     .attribute("hits")
                     .ok_or("missing hits")?
                     .parse::<u64>()?;
-                let l = self
-                    .0
-                    .entry(path.clone())
-                    .or_default()
-                    .entry(line)
-                    .or_default();
+                let l = lines.entry(line).or_default();
                 l.covered |= hits > 0;
                 if let Some(cov) = row.attribute("condition-coverage") {
                     l.conditions = l.conditions.max(branch_counts(cov)?);

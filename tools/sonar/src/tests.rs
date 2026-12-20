@@ -411,3 +411,140 @@ fn daily_check_requires_a_covered_file_in_the_primary_language() -> Result<()> {
     p.confirm(&sha, "", &BTreeSet::new(), results)?;
     p.confirm(&sha, "", &BTreeSet::from(["index.js".into()]), results)
 }
+
+fn added(paths: &[&str]) -> String {
+    paths
+        .iter()
+        .map(|p| format!("+++ b/{p}\n@@ -0,0 +1,3 @@\n"))
+        .collect()
+}
+
+fn omitted(diff: &str, settings: &str) -> Result<()> {
+    let xml = concat!(
+        r#"<coverage version="1"><file path="src/main.rs"><lineToCover lineNumber="1" covered="true"/></file>"#,
+        r#"<file path="src/unix/io.rs"><lineToCover lineNumber="1" covered="true"/></file>"#,
+        r#"<file path="pkg/__init__.py"></file><file path="pkg/a.py"><lineToCover lineNumber="1" covered="false"/></file></coverage>"#
+    );
+    let sources = std::collections::BTreeMap::from([
+        ("src/new.rs", "use std::io;\nfn run() -> u8 {\n    1\n}\n"),
+        (
+            "src/tables.rs",
+            "pub const RATES: [u8; 2] = [1, 2];\npub type Hook = fn(u8);\npub fn declared();\n// defn x {\n// fn x",
+        ),
+        (
+            "src/lib.rs",
+            "mod new;\n#[cfg(windows)]\n#[allow(dead_code)]\nmod windows;\npub mod tables;\n#[cfg(unix)]\nmod unix;\n",
+        ),
+        ("src/windows.rs", "fn open() {}\n"),
+        ("src/unix/mod.rs", "fn open() {}\n"),
+    ]);
+    verify::omitted(
+        xml,
+        diff,
+        || settings.to_owned(),
+        |p| sources.get(p).map(|s| s.to_string()),
+    )
+}
+
+#[test]
+fn pr_fails_when_the_report_omits_a_changed_measured_source() {
+    for (paths, named) in [
+        (&["src/new.rs"][..], &["src/new.rs"][..]),
+        (&["pkg/b.py", "src/gone.rs"], &["pkg/b.py", "src/gone.rs"]),
+    ] {
+        let err = omitted(&added(paths), "").unwrap_err().to_string();
+        assert!(err.starts_with("coverage report omits changed sources"));
+        assert!(named.iter().all(|p| err.contains(p)), "{err}");
+    }
+}
+
+#[test]
+fn pr_with_only_out_of_scope_changes_passes_without_reading_settings() -> Result<()> {
+    let outside = added(&[
+        "README.md",
+        "docs/x.py",
+        "tools/other/main.rs",
+        "src/main.rs",
+    ]);
+    let xml = r#"<coverage version="1"><file path="src/main.rs"/></coverage>"#;
+    verify::omitted(xml, &outside, || unreachable!(), |_| unreachable!())?;
+    omitted(&outside, "")?;
+    let skipped = [
+        "src/build.rs",
+        "src/tests.rs",
+        "src/io_tests.rs",
+        "src/io-tests.rs",
+    ];
+    omitted(&added(&skipped), "")?;
+    omitted("+++ b/src/new.rs\n@@ -3 +2,0 @@\n", "")?;
+    let excluded = added(&["pkg/test_b.py", "pkg/gen1.py"]);
+    assert!(omitted(&excluded, "").is_err());
+    omitted(
+        &excluded,
+        "# scope\nsonar.python.version=3.14\nsonar.exclusions=**/test_*.py,\nsonar.coverage.exclusions = pkg/gen?.py\n",
+    )
+}
+
+#[test]
+fn changed_files_without_executable_lines_pass() -> Result<()> {
+    omitted(
+        &added(&[
+            "src/tables.rs",
+            "src/lib.rs",
+            "src/windows.rs",
+            "src/unix/mod.rs",
+            "pkg/__init__.py",
+        ]),
+        "",
+    )
+}
+
+#[test]
+fn deleted_and_renamed_files_need_only_their_new_path() -> Result<()> {
+    let moved = "--- a/src/old.rs\n+++ /dev/null\n@@ -1,3 +0,0 @@\n--- /dev/null\n+++ b/src/main.rs\n@@ -0,0 +1,3 @@\n";
+    omitted(moved, "")?;
+    let err = omitted(&moved.replace("src/main.rs", "src/new.rs"), "").unwrap_err();
+    assert_eq!(
+        err.to_string(),
+        "coverage report omits changed sources: src/new.rs"
+    );
+    Ok(())
+}
+
+#[test]
+fn malformed_reports_or_diffs_still_fail_closed() {
+    let read = |_: &str| None;
+    for (xml, diff) in [
+        ("<coverage", "+++ b/src/main.rs\n@@ -0,0 +1 @@\n"),
+        (r#"<coverage><file/></coverage>"#, ""),
+        (r#"<coverage version="1"/>"#, "+++ b/x\n@@ -1 +bad @@\n"),
+    ] {
+        assert!(verify::omitted(xml, diff, String::new, read).is_err());
+    }
+}
+
+#[test]
+fn named_files_without_lines_stay_in_the_report() -> Result<()> {
+    let main = "SF:src/main.rs\nDA:1,1\nend_of_record\n";
+    let lcov = convert(
+        "a.lcov",
+        &format!("SF:src/report.rs\nend_of_record\n{main}"),
+    )?;
+    let xml = convert(
+        "c.xml",
+        r#"<coverage><class filename="src/report.rs"/><class filename="src/main.rs"><line hits="1" number="1"/></class></coverage>"#,
+    )?;
+    for report in [lcov, xml] {
+        assert!(report.contains("<file path=\"src/report.rs\">\n</file>"));
+        let diff = "+++ b/src/report.rs\n@@ -0,0 +1 @@\n";
+        verify::omitted(&report, diff, || unreachable!(), |_| unreachable!())?;
+    }
+    assert!(
+        convert(
+            "b.lcov",
+            &format!("SF:src/absent.rs\nend_of_record\n{main}")
+        )
+        .is_err()
+    );
+    Ok(())
+}

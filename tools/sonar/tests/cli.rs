@@ -64,7 +64,26 @@ fn run_tests() {
     invalid_archives(&mut check, &sha);
     companion_reports(&mut check, &sha);
     grouped_reports(&mut check, &sha);
+    omissions(&mut check, &sha);
     fs::remove_dir_all(root).unwrap();
+}
+
+fn omissions(check: &mut Check<'_>, sha: &str) {
+    let vars = [("PR", "7"), ("COMPARISON", sha)];
+    let diff = json!("+++ b/lib.rs\n@@ -0,0 +1 @@\n+fn run() {}\n");
+    check(
+        &["verify"],
+        &vars,
+        &[("diff", diff.clone()), ("show", json!("failure"))],
+        false,
+    );
+    let excluded = json!("sonar.exclusions=lib.rs\n");
+    check(
+        &["verify"],
+        &vars,
+        &[("diff", diff), ("show origin/main:.sonarcloud", excluded)],
+        true,
+    );
 }
 
 fn prepare(
