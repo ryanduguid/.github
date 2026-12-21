@@ -156,23 +156,97 @@ repository name and then standard label name, where each entry sets `color` (6 h
 without `#`), `description` or both. An override replaces only those fields when computing
 that repository's label diff.
 
-The `Drift report` workflow runs it every Monday and on demand, writing the
-table to the job summary and the JSON to an artefact. Its job token reads public
-repositories only. Branch protection's own endpoint needs administration read, so
-the tool falls back to the public branch answer, which lists the checks
-protection requires; an answer it cannot read shows as 'not readable with this
-token', never as 'not required'. A fine-grained token with read access to every
-repository's contents and administration would add the private repositories;
-the workflow would need it stored as a secret and passed as `GH_TOKEN`.
+The `Drift report` workflow runs every Monday and on demand, writing the table to
+the job summary and the JSON to an artefact. After loading the standard from
+`.github` (its metadata, tree, workflow and issue-form files via the Contents API
+and labels), repository listing calls `GET /user`: when the token returns 401 or
+403 (as with the workflow's `GITHUB_TOKEN`) or belongs to another login, it falls
+back to `GET /users/{owner}/repos?type=owner&per_page=100` and checks public
+repositories only. A fine-grained token with `Contents: read`, `Issues: read`
+(or `Pull requests: read`) and `Administration: read` across the owner's
+repositories (passed via `GH_TOKEN`, stored as a secret if used in Actions) adds
+private repositories and resolves the elevated columns below.
 
-Immutable releases need administration read and push protection is shown only to a
-repository admin, so under the job token both columns read 'unknown', never ok or
-drift. GitHub answers 401, 403 or 404 for immutable releases without that access, and
-the tool reports each as 'unknown: needs administration read'; a missing field is
-'unknown' too. 'unknown' is a JSON `unreadable` status and does not count as drift.
-The public branch answer lacks branch protection's deletion and force push flags, so
-under the job token a protected branch that rulesets do not fully cover reads
-'unknown: classic protection flags need admin read', never 'not blocked'.
+### Read privileges by column
+
+| Column | Endpoints read | Default `GITHUB_TOKEN` (public) | Elevated or private read access | Output when unavailable |
+| --- | --- | --- | --- | --- |
+| Labels | `GET /repos/{owner}/{repo}/labels?per_page=100` | Readable | `Issues: read` or `Pull requests: read` (private) | HTTP error (`unreadable`) |
+| Dependabot | `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`, `GET /repos/{owner}/{repo}/contents/.github/dependabot.yml?ref={branch}` (or `.yaml`) | Readable | `Contents: read` (private) | `tree too large to list` or HTTP error (`unreadable`) |
+| Attribution caller | `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`, `GET /repos/{owner}/{repo}/contents/.github/workflows/no-ai-attribution.yml?ref={branch}` | Readable | `Contents: read` (private) | `tree too large to list` or HTTP error (`unreadable`) |
+| Commit hook | `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1` | Readable | `Contents: read` (private) | `tree too large to list` or HTTP error (`unreadable`) |
+| Required check | `GET /repos/{owner}/{repo}/rules/branches/{branch}?per_page=100`, `GET /repos/{owner}/{repo}/branches/{branch}/protection`, fallback `GET /repos/{owner}/{repo}/branches/{branch}` | Readable via rulesets or the public branch fallback (`required_status_checks.contexts`) | `Administration: read` (direct protection endpoint); plus `Metadata: read` and `Contents: read` (private) | `not readable with this token` (`unreadable`, never `Attribution policy not required`) |
+| Declared binaries | `GET /repos/{owner}/{repo}/git/trees/{branch}?recursive=1`, `GET /repos/{owner}/{repo}/git/blobs/{sha}` | Readable | `Contents: read` (private) | `tree too large to list` or HTTP error (`unreadable`, unless another folder already confirmed drift) |
+| Immutable releases | `GET /repos/{owner}/{repo}/immutable-releases` | Unavailable (GitHub answers 401, 403 or 404) | `Administration: read` | `unknown: needs administration read`, `unknown: no enabled field` or `unknown: not readable with this token` (`unreadable`) |
+| Push protection | `GET /repos/{owner}/{repo}` (`security_and_analysis.secret_scanning_push_protection`) | Unavailable (GitHub omits `security_and_analysis` for non-admin tokens) | Repository administrator, organisation owner or security manager role (`Administration: read` on fine-grained tokens, or classic `repo` / `public_repo` held by that role; `Metadata: read` for private repos) | `unknown: needs admin access` or `unknown: GET ...` (`unreadable`) |
+| Branch ruleset | `GET /repos/{owner}/{repo}/rules/branches/{branch}?per_page=100`, `GET /repos/{owner}/{repo}/branches/{branch}/protection` (`allow_deletions`, `allow_force_pushes`), fallback `GET /repos/{owner}/{repo}/branches/{branch}` | Readable only when active rulesets block both actions or the branch is unprotected; public fallback omits classic flags | `Administration: read` when classic protection applies without full ruleset coverage; plus `Metadata: read` and `Contents: read` (private) | `unknown: classic protection flags need admin read`, `unknown: branch protection not readable with this token` or `unknown: GET ...` (`unreadable`) |
+
+Every unavailable cell maps to JSON `"status": "unreadable"`, never `ok` or
+`drift`, and does not trigger `--fail-on-drift`. An `unreadable` cell or
+`unknown:` detail records an access limit, response error or truncated tree
+rather than a disabled control (whereas a literal `missing` cell is confirmed
+drift).
+
+### Redacted example for unavailable fields
+
+The sample below shows a fictional owner (`example-owner`) and 3 fictional
+public repositories with real repository names, settings and tokens redacted, as
+reported under the workflow's default `GITHUB_TOKEN`:
+
+```markdown
+## Drift from example-owner/.github
+
+0 of 3 repositories drift from the standard.
+
+| Repository | Labels | Dependabot | Attribution caller | Commit hook | Required check | Declared binaries | Immutable releases | Push protection | Branch ruleset |
+| --- | --- | --- | --- | --- | --- | --- | --- | --- | --- |
+| example-classic | ok | ok | ok | ok | ok | ok | unknown: needs administration read | unknown: needs admin access | unknown: classic protection flags need admin read |
+| example-restricted | ok | ok | ok | ok | not readable with this token | ok | unknown: needs administration read | unknown: needs admin access | unknown: branch protection not readable with this token |
+| example-ruleset | ok | ok | ok | ok | ok | ok | unknown: needs administration read | unknown: needs admin access | ok |
+```
+
+In `--json` output (one element of the top-level `repositories` array), the
+`example-classic` entry records each unavailable field as `unreadable` and keeps
+`drift` false:
+
+```json
+{
+  "name": "example-classic",
+  "drift": false,
+  "items": {
+    "labels": {
+      "status": "ok"
+    },
+    "dependabot": {
+      "status": "ok"
+    },
+    "attribution_caller": {
+      "status": "ok"
+    },
+    "commit_hook": {
+      "status": "ok"
+    },
+    "required_check": {
+      "status": "ok"
+    },
+    "declared_binaries": {
+      "status": "ok"
+    },
+    "immutable_releases": {
+      "status": "unreadable",
+      "detail": "unknown: needs administration read"
+    },
+    "push_protection": {
+      "status": "unreadable",
+      "detail": "unknown: needs admin access"
+    },
+    "branch_ruleset": {
+      "status": "unreadable",
+      "detail": "unknown: classic protection flags need admin read"
+    }
+  }
+}
+```
 
 The repository that hosts the attribution policy can call it only locally, as
 `./.github/workflows/attribution-policy.yml`; its row reads 'ok: hosts the
