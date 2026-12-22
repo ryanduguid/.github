@@ -28,7 +28,9 @@ updates:
     cooldown:
       default-days: 7
   - package-ecosystem: cargo
-    directory: /tools/drift
+    directories:
+      - /tools/drift
+      - /.github/mutation-score
     schedule:
       interval: weekly
     cooldown:
