@@ -393,6 +393,54 @@ fn pr_zero_lines_requires_a_report_with_no_changed_measured_lines() {
 }
 
 #[test]
+fn daily_check_allows_only_commits_whose_import_may_still_be_running() {
+    let id = |c: &str| c.repeat(40);
+    let commit = |c: &str, time: &str, parents: &[&str]| {
+        let parents: Vec<_> = parents.iter().map(|p| json!({"sha":id(p)})).collect();
+        json!({"sha":id(c),"commit":{"committer":{"date":format!("2026-01-02T{time}Z")}},"parents":parents})
+    };
+    // Main is e, d, b, a. Commit c is a topic commit that e merged.
+    let commits = json!([
+        commit("e", "11:50:00", &["d", "c"]),
+        commit("d", "11:30:00", &["b"]),
+        commit("c", "09:30:00", &["b"]),
+        commit("b", "09:00:00", &["a"]),
+        commit("a", "08:00:00", &[]),
+    ]);
+    let check = |latest: Value, cutoff: &str| {
+        verify::analysed(&commits, &latest, &format!("2026-01-02T{cutoff}Z"))
+            .map(str::to_owned)
+            .map_err(|e| e.to_string())
+    };
+    // The newest commit, one import behind and two imports behind.
+    for c in ["e", "d", "b"] {
+        assert_eq!(check(json!(id(c)), "10:00:00"), Ok(id(c)));
+    }
+    // Once the window has passed, only the newest commit will do.
+    assert_eq!(check(json!(id("e")), "11:50:00"), Ok(id("e")));
+    let mismatch = Err("SonarCloud revision mismatch".to_owned());
+    for (latest, cutoff) in [
+        (json!(id("d")), "11:50:00"), // The newest commit's import is overdue.
+        (json!(id("b")), "11:40:00"), // An earlier import is overdue.
+        (json!(id("a")), "10:00:00"), // The analysis is old.
+        (json!(id("c")), "10:00:00"), // A topic commit was analysed.
+        (json!(id("f")), "10:00:00"), // The analysed commit is not on main.
+        (json!(id("f")), "07:00:00"), // The list ends without a match.
+        (Value::Null, "10:00:00"),    // There is no analysis.
+    ] {
+        assert_eq!(check(latest, cutoff), mismatch);
+    }
+    for bad in [
+        json!({}),
+        json!([]),
+        json!([{"sha":"main"}]),
+        json!([{"sha":id("a")}]),
+    ] {
+        assert!(verify::analysed(&bad, &json!(id("b")), "").is_err());
+    }
+}
+
+#[test]
 fn daily_check_requires_a_covered_file_in_the_primary_language() -> Result<()> {
     let p = Project::lookup("yungSNAT/homebrew-tap")?;
     let sha = "d".repeat(40);
