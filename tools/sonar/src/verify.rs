@@ -10,8 +10,8 @@ const SKIPPED: &str =
     "**/tests/**,**/examples/**,**/benches/**,**/tests.rs,**/*_tests.rs,**/*-tests.rs";
 
 /// Source types the reader measures, as Git pathspecs.
-pub(crate) const SOURCES: [&str; 8] = [
-    "*.rs", "*.py", "*.js", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.rb",
+pub(crate) const SOURCES: [&str; 9] = [
+    "*.rs", "*.py", "*.js", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.rb", "*.ps1",
 ];
 
 /// How long a new default branch commit has to finish its build and import.

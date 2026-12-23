@@ -864,3 +864,40 @@ fn workflow_lists_the_measured_source_types() {
         assert_eq!(quoted, verify::SOURCES, "{line}");
     }
 }
+
+#[test]
+fn pr_with_only_powershell_changes_is_measured() -> Result<()> {
+    assert!(verify::SOURCES.contains(&"*.ps1"));
+    let diff = section("scripts/install.ps1", "1,2");
+    let xml = concat!(
+        r#"<coverage version="1">"#,
+        r#"<file path="scripts/install.ps1"><lineToCover lineNumber="1" covered="true"/></file>"#,
+        r#"</coverage>"#
+    );
+    let paths = verify::expected(xml, Some(&diff))?;
+    assert_eq!(paths, BTreeSet::from(["scripts/install.ps1".to_owned()]));
+    verify::omitted(xml, &diff, || unreachable!(), |_| unreachable!())?;
+    let p = project();
+    let revision = "a".repeat(40);
+    let metrics = json!([{"metric":"new_lines_to_cover","periods":[{"value":"7"}]},{"metric":"new_coverage","periods":[{"value":"100.0"}]}]);
+    p.confirm(&revision, "8", &paths, |url| {
+        if url.starts_with("project_pull_requests") {
+            Ok(json!({"pullRequests":[{"key":"8","commit":{"sha":revision}}]}))
+        } else {
+            Ok(json!({"component":{"key":p.key,"measures":metrics},"components":[{"path":"scripts/install.ps1","measures":metrics}],"paging":{"total":1}}))
+        }
+    })?;
+    let sibling = concat!(
+        r#"<coverage version="1">"#,
+        r#"<file path="scripts/other.ps1"><lineToCover lineNumber="1" covered="true"/></file>"#,
+        r#"</coverage>"#
+    );
+    let err = verify::omitted(sibling, &diff, String::new, |_| None)
+        .unwrap_err()
+        .to_string();
+    assert_eq!(
+        err,
+        "coverage report omits changed sources: scripts/install.ps1"
+    );
+    Ok(())
+}
