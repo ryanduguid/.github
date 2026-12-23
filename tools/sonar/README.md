@@ -42,8 +42,8 @@ A live scan fails on missing or zero coverage. A pull request may have no
 coverable changes when both the report and the service show none. It fails
 when its report leaves out a changed source that has added lines and sits
 beside a reported file of the same type. The check reads only measured source
-types from the diff: `.rs`, `.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx` and
-`.rb` files. A file the report names without line records counts as present.
+types from the diff: `.rs`, `.py`, `.js`, `.mjs`, `.cjs`, `.ts`, `.tsx`, `.rb`
+and `.ps1` files. A file the report names without line records counts as present.
 Tests, examples, benchmarks, test modules and build scripts outside a `src`
 directory are exempt, as are Rust files without a
 function body, files with a `#![cfg(...)]` attribute and modules declared

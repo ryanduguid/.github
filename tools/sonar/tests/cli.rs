@@ -94,7 +94,7 @@ fn omissions(check: &mut Check<'_>, sha: &str) {
 
 /// Binary and other non-UTF-8 content in the diff must not fail either step.
 fn binary_diffs(check: &mut Check<'_>, sha: &str) {
-    let call = format!("-U0 {sha}...HEAD -- *.rs *.py *.js *.mjs *.cjs *.ts *.tsx *.rb");
+    let call = format!("-U0 {sha}...HEAD -- *.rs *.py *.js *.mjs *.cjs *.ts *.tsx *.rb *.ps1");
     let mut diff =
         b"diff --git a/book.xlsx b/book.xlsx\n--- a/book.xlsx\n+++ b/book.xlsx\n".to_vec();
     diff.extend(b"@@ -1 +1 @@\n-PK\x03\x04\xff\xfe\n+PK\x03\x04\x00\x9c\n");
