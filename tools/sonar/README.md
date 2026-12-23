@@ -54,8 +54,13 @@ single-line `key=value` comma lists in `.sonarcloud.properties` on the default
 branch. It does not see exclusions set only in SonarCloud's web settings or
 modules gated through `cfg_if!`, `cfg_attr(..., path = ...)`, attributes that
 span several lines or inline parent modules. Exclude such files in the default
-branch's `.sonarcloud.properties`. A daily check compares the published revision with the default branch and requires
+branch's `.sonarcloud.properties`.
+
+A daily check compares the published revision with the default branch and requires
 positive coverage on a primary-language file even if the producer stops running.
+A commit has 2 hours to finish its build and import. Until then the check accepts
+the analysis of an earlier commit, provided no other commit after that one is
+more than 2 hours old.
 
 ## Check a change
 

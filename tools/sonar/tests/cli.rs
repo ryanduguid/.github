@@ -44,7 +44,7 @@ fn run_tests() {
     // Windows searches the executable's own directory before System32.
     let reader = root.join(format!("reader{}", env::consts::EXE_SUFFIX));
     fs::copy(env!("CARGO_BIN_EXE_sonar-coverage"), &reader).unwrap();
-    for cmd in ["gh", "curl", "git", "sha256sum"] {
+    for cmd in ["gh", "curl", "git", "sha256sum", "date"] {
         let path = root.join(format!("{cmd}{}", env::consts::EXE_SUFFIX));
         fs::copy(env::current_exe().unwrap(), path).unwrap();
     }
@@ -240,7 +240,7 @@ fn targets(check: &mut Check<'_>, sha: &str) {
     check(
         &["target"],
         &[],
-        &[(target, run.clone()), ("branches/main", main.clone())],
+        &[(target, run.clone()), ("branches/main", main)],
         true,
     );
     check(
@@ -257,15 +257,41 @@ fn targets(check: &mut Check<'_>, sha: &str) {
     );
     check(&["target"], &[("MODE", "off")], &[], false);
     check(&["target"], &[], &[(target, json!("failure"))], false);
-    check(
-        &["health"],
-        &[],
-        &[
-            ("branches/main", main),
-            ("project_analyses/search", json!({"analyses":[]})),
-        ],
-        false,
-    );
+    daily(check, sha);
+}
+
+/// The newest commit is still being imported, so the one before it counts.
+fn daily(check: &mut Check<'_>, sha: &str) {
+    let commit = |sha: &str, date: &str| json!({"sha":sha,"commit":{"committer":{"date":date}},"parents":[{"sha":"a".repeat(40)}]});
+    let commits = json!([
+        commit(&"b".repeat(40), "2026-01-02T11:30:00Z"),
+        commit(sha, "2026-01-02T09:00:00Z"),
+    ]);
+    let analyses = json!({"analyses":[{"revision":sha}]});
+    let metrics =
+        json!([{"metric":"lines_to_cover","value":"2"},{"metric":"coverage","value":"50"}]);
+    let calls = |cutoff: &str| {
+        vec![
+            ("project_analyses/search", analyses.clone()),
+            ("commits?sha=main", commits.clone()),
+            ("-u -d 2 hours ago +%FT%TZ", json!(format!("{cutoff}\n"))),
+        ]
+    };
+    let mut current = calls("2026-01-02T10:00:00Z");
+    current.extend([
+        ("project_analyses/search", analyses.clone()),
+        (
+            "component?",
+            json!({"component":{"key":"ryanduguid_.github","measures":metrics}}),
+        ),
+        (
+            "component_tree?",
+            json!({"components":[{"path":"app.rs","measures":metrics}],"paging":{"total":1}}),
+        ),
+    ]);
+    check(&["health"], &[], &current, true);
+    let err = check(&["health"], &[], &calls("2026-01-02T12:00:00Z"), false);
+    assert!(err.contains("SonarCloud revision mismatch"), "{err}");
 }
 
 fn publication(check: &mut Check<'_>, sha: &str) {

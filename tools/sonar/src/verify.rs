@@ -14,6 +14,36 @@ pub(crate) const SOURCES: [&str; 8] = [
     "*.rs", "*.py", "*.js", "*.mjs", "*.cjs", "*.ts", "*.tsx", "*.rb",
 ];
 
+/// How long a new default branch commit has to finish its build and import.
+/// Most finish within 45 minutes and nearly all within 2 hours.
+const IMPORT_WINDOW: &str = "2 hours ago";
+
+/// Return the analysed revision if every later commit on the default branch
+/// was committed after `cutoff`, so its import may still be running. Only first
+/// parents count, as a merged topic commit is never analysed on this branch.
+pub(crate) fn analysed<'a>(commits: &'a Value, latest: &Value, cutoff: &str) -> Result<&'a str> {
+    let commits = commits.as_array().ok_or("no commits")?;
+    let mut next = commits.first().ok_or("no commits")?["sha"].as_str();
+    for commit in commits {
+        let revision = commit["sha"]
+            .as_str()
+            .filter(|s| sha(s))
+            .ok_or("unknown branch revision")?;
+        if next != Some(revision) {
+            continue;
+        }
+        if latest == revision {
+            return Ok(revision);
+        }
+        let date = commit["commit"]["committer"]["date"].as_str();
+        if date.ok_or("no commit date")? <= cutoff {
+            break;
+        }
+        next = commit["parents"][0]["sha"].as_str();
+    }
+    Err("SonarCloud revision mismatch".into())
+}
+
 fn get(path: &str) -> Result<Value> {
     let url = format!("https://sonarcloud.io/api/{path}");
     let data = command("curl", &["-fsS", "--max-time", "30", "--retry", "2", &url])?;
@@ -321,11 +351,17 @@ impl Project {
     }
 
     pub(super) fn health(&self) -> Result<()> {
-        let tip = self.get(&format!("branches/{}", self.default))?;
-        let revision = tip["commit"]["sha"]
-            .as_str()
-            .filter(|s| sha(s))
-            .ok_or("unknown branch revision")?;
+        let (key, branch) = (self.key, self.default);
+        let analyses = get(&format!(
+            "project_analyses/search?project={key}&branch={branch}&ps=1"
+        ))?;
+        let commits = self.get(&format!("commits?sha={branch}&per_page=100"))?;
+        let cutoff = text("date", &["-u", "-d", IMPORT_WINDOW, "+%FT%TZ"])?;
+        let revision = analysed(
+            &commits,
+            &analyses["analyses"][0]["revision"],
+            cutoff.trim(),
+        )?;
         // A scheduled check must work even after the run artifacts expire.
         self.confirm(revision, "", &BTreeSet::new(), get)
     }
