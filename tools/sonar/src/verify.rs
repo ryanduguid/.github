@@ -15,7 +15,7 @@ pub(crate) const SOURCES: [&str; 8] = [
 ];
 
 /// How long a new default branch commit has to finish its build and import.
-/// Most finish within 45 minutes and nearly all within 2 hours.
+/// Most finish within 45 minutes, but a few have taken 3 to 4 hours.
 const IMPORT_WINDOW: &str = "2 hours ago";
 
 /// Return the analysed revision if every later commit on the default branch
