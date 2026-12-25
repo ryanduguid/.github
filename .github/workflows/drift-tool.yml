@@ -38,7 +38,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          channel=$(sed -nE 's/^channel = "([^"]+)"/\1/p' rust-toolchain.toml)
+          test -n "$channel"
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+      - name: Restore the dependency build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tools/drift
+          shared-key: drift-tool
+          cache-bin: false
+          save-if: ${{ github.ref == 'refs/heads/main' }}
       - name: Check formatting
         run: cargo fmt --check
       - name: Lint
@@ -72,7 +83,18 @@ jobs:
         with:
           persist-credentials: false
       - name: Install the pinned toolchain
-        run: rustup toolchain install
+        run: |
+          rustup toolchain install
+          channel=$(sed -nE 's/^channel = "([^"]+)"/\1/p' rust-toolchain.toml)
+          test -n "$channel"
+          echo "RUSTUP_TOOLCHAIN=$channel" >> "$GITHUB_ENV"
+      - name: Restore the dependency build cache
+        uses: Swatinem/rust-cache@d1527c8f67ef9af357290475d4af4b0fab8f12e0 # v2.9.3
+        with:
+          workspaces: tools/drift
+          shared-key: drift-tool
+          cache-bin: false
+          save-if: false
       - uses: taiki-e/install-action@4fead11d320dd82fe0017341561c0da863a5896b # v2.91.7
         with:
           tool: cargo-llvm-cov@0.9.2

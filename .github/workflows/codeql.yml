@@ -21,15 +21,75 @@ concurrency:
   cancel-in-progress: ${{ github.event_name == 'pull_request' }}
 
 jobs:
+  # Always run 'Analyze (actions)' (required on main) and skip the heavier Rust
+  # scan on pull requests that touch no Rust or CodeQL files; pushes to main,
+  # scheduled runs, manual runs and any diff failure scan both languages.
+  changes:
+    name: Detect changed languages
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    outputs:
+      languages: ${{ steps.detect.outputs.languages }}
+    steps:
+      - name: Check out source for pull request diff
+        id: checkout
+        if: github.event_name == 'pull_request'
+        continue-on-error: true
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - name: Select affected CodeQL languages
+        id: detect
+        shell: bash
+        env:
+          EVENT_NAME: ${{ github.event_name }}
+          CHECKOUT_OUTCOME: ${{ steps.checkout.outcome }}
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          set -euo pipefail
+          all='["actions","rust"]'
+          emit_all() {
+            echo "languages=$all" >> "$GITHUB_OUTPUT"
+            echo "CodeQL languages: actions, rust ($1)." >> "$GITHUB_STEP_SUMMARY"
+            exit 0
+          }
+          if [[ "$EVENT_NAME" != "pull_request" || "$CHECKOUT_OUTCOME" != "success" ]]; then
+            emit_all "full scan"
+          fi
+          if [[ ! "$BASE" =~ ^[0-9a-f]{40}$ ]] || ! parent=$(git rev-parse HEAD^) || [[ "$BASE" != "$parent" ]]; then
+            emit_all "base diff unavailable"
+          fi
+          diff_file=$(mktemp)
+          trap 'rm -f "$diff_file"' EXIT
+          if ! git -c core.quotepath=false diff -z --name-only --no-renames "$BASE" HEAD > "$diff_file"; then
+            emit_all "git diff failed"
+          fi
+          rust=0
+          while IFS= read -r -d '' path; do
+            case "$path" in
+              .github/workflows/codeql.yml|.github/codeql/*|*.rs|Cargo.toml|*/Cargo.toml|Cargo.lock|*/Cargo.lock|rust-toolchain|*/rust-toolchain|rust-toolchain.toml|*/rust-toolchain.toml|.cargo/*|*/.cargo/*)
+                rust=1
+                ;;
+            esac
+          done < "$diff_file"
+          if (( rust )); then
+            emit_all "Rust or CodeQL files changed"
+          fi
+          echo 'languages=["actions"]' >> "$GITHUB_OUTPUT"
+          echo "CodeQL languages: actions (Rust skipped: no Rust files changed)." >> "$GITHUB_STEP_SUMMARY"
+
   analyze:
     timeout-minutes: 15
     # The workflows, and the drift report's Rust in tools/drift.
     name: Analyze (${{ matrix.language }})
+    needs: changes
+    if: ${{ !cancelled() }}
     runs-on: ubuntu-latest
     strategy:
       fail-fast: false
       matrix:
-        language: [actions, rust]
+        language: ${{ fromJSON(needs.changes.result == 'success' && needs.changes.outputs.languages != '' && needs.changes.outputs.languages != '[]' && needs.changes.outputs.languages || '["actions","rust"]') }}
     permissions:
       contents: read
       security-events: write # Upload CodeQL results for this job only.
