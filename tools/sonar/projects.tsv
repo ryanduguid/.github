@@ -6,7 +6,7 @@ ryanduguid/australian-accounting-skills	1318996841	ryanduguid	ryanduguid_austral
 ryanduguid/DrDebits	1335524931	ryanduguid	ryanduguid_llm-tax-guardrails	main	verify.yml	coverage-codecov-Linux,coverage-codecov-Windows
 ryanduguid/OzFPA	1340029591	ryanduguid	ryanduguid_au-fpa-pack	main	ci.yml	cash-coverage,coverage-codecov
 ryanduguid/Ozzit	1337504242	ryanduguid	ryanduguid_Ozzit	main	verify.yml	coverage-codecov,coverage-rust
-ryanduguid/PaulGoodman	1323405184	ryanduguid	ryanduguid_au-tax-legislation-corpus	main	ci.yml	coverage-codecov,coverage-rust,coverage-windows
+ryanduguid/PaulGoodman	1323405184	ryanduguid	ryanduguid_au-tax-legislation-corpus	main	ci.yml	coverage-codecov,coverage-rust
 ryanduguid/release-policy	1336599635	ryanduguid	ryanduguid_release-policy	main	ci.yml	coverage-codecov,coverage-rust-Linux,coverage-rust-Windows
 ryanduguid/ryanduguid	1365456604	ryanduguid	ryanduguid_ryanduguid	main	coverage.yml	coverage-codecov
 ryanduguid/ryanduguid.github.io	1342501512	ryanduguid	ryanduguid_ryanduguid.github.io	main	checks.yml	coverage-codecov,coverage-codecov-windows,coverage-service
