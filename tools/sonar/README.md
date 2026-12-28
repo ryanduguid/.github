@@ -10,7 +10,8 @@ Existing Codecov uploads and quality gates still run.
 
 Each row in [projects.tsv](projects.tsv) binds a public repository and its numeric
 ID to its SonarCloud organisation, project, default branch, workflow file and
-coverage artefact names. A trailing asterisk matches a non-empty suffix.
+coverage artefact names. The reader finds the row by ID, so it still works after
+a repository is renamed. A trailing asterisk matches a non-empty suffix.
 The build's run name records the PR number, target branch, base and tested
 merge. GitHub sometimes omits the PR link on forks. The reader checks both
 parents of that merge and requires the same run name on companion builds.

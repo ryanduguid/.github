@@ -4,19 +4,19 @@ use std::collections::BTreeSet;
 use std::io::{Cursor, Write};
 
 fn project() -> Project {
-    Project::lookup("ryanduguid/.github").unwrap()
+    Project::lookup("1352502182").unwrap()
 }
 
 #[test]
 fn public_bindings_are_unique_and_closed() {
-    for name in ["other/repo", "other/.github", "owner/private", ""] {
-        assert!(Project::lookup(name).is_err());
+    for id in ["0", "ryanduguid/.github", "owner/private", ""] {
+        assert!(Project::lookup(id).is_err());
     }
     assert!(Project::from_table("owner/repo", "missing columns").is_err());
     let mut ids = BTreeSet::new();
     let mut keys = BTreeSet::new();
     for row in include_str!("../projects.tsv").lines() {
-        let p = Project::lookup(row.split('\t').next().unwrap()).unwrap();
+        let p = Project::lookup(row.split('\t').nth(1).unwrap()).unwrap();
         assert!(ids.insert(p.id) && keys.insert(p.key));
         assert!(p.workflow.ends_with(".yml") && !p.groups.is_empty());
     }
@@ -62,11 +62,7 @@ fn only_current_successful_public_builds() -> Result<()> {
         bad[key] = value;
         assert!(target(&bad).is_err());
     }
-    for (key, value) in [
-        ("id", json!(0)),
-        ("private", json!(true)),
-        ("full_name", json!("other/repo")),
-    ] {
+    for (key, value) in [("id", json!(0)), ("private", json!(true))] {
         let mut bad = run.clone();
         bad["repository"][key] = value;
         assert!(target(&bad).is_err());
@@ -442,7 +438,7 @@ fn daily_check_allows_only_commits_whose_import_may_still_be_running() {
 
 #[test]
 fn daily_check_requires_a_covered_file_in_the_primary_language() -> Result<()> {
-    let p = Project::lookup("yungSNAT/homebrew-tap")?;
+    let p = Project::lookup("1491016161")?;
     let sha = "d".repeat(40);
     let results = |url: &str| {
         let metrics =

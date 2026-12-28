@@ -37,17 +37,18 @@ struct Project {
 }
 
 impl Project {
-    fn lookup(repo: &str) -> Result<Self> {
-        Self::from_table(repo, include_str!("../projects.tsv"))
+    /// Find the caller by its numeric ID, which a repository keeps when renamed.
+    fn lookup(id: &str) -> Result<Self> {
+        Self::from_table(id, include_str!("../projects.tsv"))
     }
 
-    fn from_table(repo: &str, table: &'static str) -> Result<Self> {
+    fn from_table(wanted: &str, table: &'static str) -> Result<Self> {
         for row in table.lines() {
             let fields: Vec<_> = row.split('\t').collect();
             let [name, id, org, key, default, workflow, groups] = fields[..] else {
                 return Err("bad project table".into());
             };
-            if repo == name {
+            if wanted == id {
                 return Ok(Self {
                     repo: name,
                     id: id.parse()?,
@@ -67,14 +68,14 @@ impl Project {
     }
     fn import(&self, source: &Path, reports: &Path, output: &Path) -> Result<()> {
         let root = source.canonicalize()?;
+        // Runners check out to a folder named after the repository's current name.
+        let caller = env::var("GITHUB_REPOSITORY")?;
+        let name = caller.split('/').nth(1).ok_or("repository name")?;
         let mut data = report::Coverage::default();
         for file in fs::read_dir(reports)? {
             let file = file?;
             if file.path().extension().is_some_and(|e| e == "zip") && file.file_type()?.is_file() {
-                data.read(
-                    fs::File::open(file.path())?,
-                    self.repo.split('/').nth(1).ok_or("repository name")?,
-                )?;
+                data.read(fs::File::open(file.path())?, name)?;
             }
         }
         let files = data.write(&root, std::io::BufWriter::new(fs::File::create(output)?))?;
@@ -96,7 +97,7 @@ impl Project {
 }
 
 fn main() -> Result<()> {
-    let project = Project::lookup(&env::var("GITHUB_REPOSITORY")?)?;
+    let project = Project::lookup(&env::var("GITHUB_REPOSITORY_ID")?)?;
     let args: Vec<_> = env::args().skip(1).collect();
     let arg = |i: usize| args.get(i).map(String::as_str).unwrap_or("");
     match arg(0) {
