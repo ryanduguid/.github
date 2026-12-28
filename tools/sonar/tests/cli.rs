@@ -185,6 +185,7 @@ fn execute(
         .env("PATH", reader.parent().unwrap())
         .env("MODE", "verify")
         .env("GITHUB_REPOSITORY", "ryanduguid/.github")
+        .env("GITHUB_REPOSITORY_ID", "1352502182")
         .env("GITHUB_EVENT_NAME", "workflow_run")
         .env("RUN_ID", "5")
         .env("SHA", &sha)
@@ -357,7 +358,7 @@ fn invalid_inputs(check: &mut Check<'_>, sha: &str) {
     check(&["report", ".", ".", "output.xml"], &[], &[], true);
     check(
         &["report", ".", ".", "output.xml"],
-        &[("GITHUB_REPOSITORY", "yungSNAT/homebrew-tap")],
+        &[("GITHUB_REPOSITORY_ID", "1491016161")],
         &[],
         false,
     );
@@ -434,13 +435,13 @@ fn companion_reports(check: &mut Check<'_>, sha: &str) {
     let list = |a: Value| json!({"total_count":1,"artifacts":[a]});
     let artifacts = "actions/runs/5/artifacts";
     let empty = json!({"total_count":0,"artifacts":[]});
-    for (owner, workflow) in [
-        ("ryanduguid/australian-accounting", "boundaries.yml"),
-        ("yungSNAT/Puritanical", "test.yml"),
+    for (id, workflow) in [
+        ("1341781147", "boundaries.yml"), // ryanduguid/australian-accounting
+        ("1466432863", "test.yml"),       // yungSNAT/Puritanical
     ] {
         check(
             &["fetch"],
-            &[("PR", "8"), ("GITHUB_REPOSITORY", owner)],
+            &[("PR", "8"), ("GITHUB_REPOSITORY_ID", id)],
             &[
                 (artifacts, empty.clone()),
                 (workflow, json!({"workflow_runs":[]})),
@@ -450,10 +451,7 @@ fn companion_reports(check: &mut Check<'_>, sha: &str) {
     }
     check(
         &["fetch"],
-        &[
-            ("PR", "8"),
-            ("GITHUB_REPOSITORY", "ryanduguid/accounting-review-pipeline"),
-        ],
+        &[("PR", "8"), ("GITHUB_REPOSITORY_ID", "1327342413")],
         &[(artifacts, list(json!({"name":"coverage-other"})))],
         true,
     );
@@ -473,7 +471,7 @@ fn companion_reports(check: &mut Check<'_>, sha: &str) {
 
 fn grouped_reports(check: &mut Check<'_>, sha: &str) {
     let empty = json!({"total_count":0,"artifacts":[]});
-    let owner = [("GITHUB_REPOSITORY", "ryanduguid/australian-accounting")];
+    let owner = [("GITHUB_REPOSITORY_ID", "1341781147")];
     let repo_id = 1341781147;
     let batch = |run: u64, names: &[&str]| {
         let items:Vec<_>=names.iter().enumerate().map(|(i,name)|json!({"id":i+22,"name":name,"size_in_bytes":3,

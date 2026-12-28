@@ -61,7 +61,6 @@ impl Project {
         let head = field(run, "head_sha")?;
         if run["id"] != id
             || repo["id"] != self.id
-            || repo["full_name"] != self.repo
             || repo["private"] != false
             || run["conclusion"] != "success"
             || !sha(head)
