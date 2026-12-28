@@ -146,7 +146,9 @@ fn prepare(
         writer
             .start_file("line.lcov", zip::write::SimpleFileOptions::default())
             .unwrap();
-        writeln!(writer, "SF:app.rs\nDA:1,1\nend_of_record").unwrap();
+        let renamed = vars.contains(&("GITHUB_REPOSITORY", "ryanduguid/renamed"));
+        let root = ["", "/home/runner/work/renamed/renamed/"][usize::from(renamed)];
+        writeln!(writer, "SF:{root}app.rs\nDA:1,1\nend_of_record").unwrap();
         writer
             .start_file("coverage.xml", zip::write::SimpleFileOptions::default())
             .unwrap();
@@ -356,6 +358,13 @@ fn invalid_inputs(check: &mut Check<'_>, sha: &str) {
         true,
     );
     check(&["report", ".", ".", "output.xml"], &[], &[], true);
+    // A renamed repository keeps its ID, and its runner paths use the new name.
+    check(
+        &["report", ".", ".", "output.xml"],
+        &[("GITHUB_REPOSITORY", "ryanduguid/renamed")],
+        &[],
+        true,
+    );
     check(
         &["report", ".", ".", "output.xml"],
         &[("GITHUB_REPOSITORY_ID", "1491016161")],
