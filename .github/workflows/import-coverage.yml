@@ -186,6 +186,34 @@ jobs:
           if-no-files-found: error
           retention-days: 1
 
+  # Callers grant statuses: write to the reusable workflow. Only this job
+  # uses it. A successful retry must clear the failure on the same commit.
+  preparation-status:
+    needs: prepare
+    if: ${{ !cancelled() && needs.prepare.outputs.sha }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 2
+    permissions:
+      statuses: write
+    steps:
+      - name: Report coverage preparation on the measured commit
+        env:
+          GH_TOKEN: ${{ github.token }}
+          SHA: ${{ needs.prepare.outputs.sha }}
+          RESULT: ${{ needs.prepare.result }}
+        shell: bash
+        run: |
+          [[ "$SHA" =~ ^[0-9a-f]{40}$ ]]
+          case "$RESULT" in
+            failure) description='Coverage preparation failed. Open the run for details.' ;;
+            success) description='Coverage inputs prepared.' ;;
+            *) exit 1 ;;
+          esac
+          gh api --silent --method POST "repos/$GITHUB_REPOSITORY/statuses/$SHA" \
+            -f state="$RESULT" -f context='Coverage preparation' \
+            -f description="$description" \
+            -f target_url="$GITHUB_SERVER_URL/$GITHUB_REPOSITORY/actions/runs/$GITHUB_RUN_ID"
+
   scan:
     needs: prepare
     if: needs.prepare.outputs.sha

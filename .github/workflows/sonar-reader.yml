@@ -27,6 +27,9 @@ jobs:
         with:
           persist-credentials: false
           fetch-depth: 0
+      - name: Check the coverage preparation status with a stub GitHub CLI
+        working-directory: .
+        run: bash tests/test_coverage_status.sh
       - name: Check that every reader pin matches this source tree
         shell: bash
         working-directory: .
