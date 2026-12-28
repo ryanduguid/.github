@@ -68,13 +68,13 @@ check() {
 }
 
 NOSCORE="" UNREACHABLE="" check "every repository scored" 0 '' 1
-export NOSCORE="ryanduguid/accounting-review-pipeline" UNREACHABLE=""
+export NOSCORE="ryanduguid/MonthEndgame" UNREACHABLE=""
 check "one repository unscored: warns, still publishes" 0 \
-	'::warning::No Scorecard score for ryanduguid/accounting-review-pipeline' 1
+	'::warning::No Scorecard score for ryanduguid/MonthEndgame' 1
 export NOSCORE="" UNREACHABLE="ryanduguid/Ozzit"
 check "one request fails: errors, still publishes" 1 \
 	'::error::Could not fetch the badge for ryanduguid/Ozzit' 1
-export NOSCORE="DiogenesLamp HadesHelm Alcuin ApollinaireASCII BigSister Laconic PlutarchPages Puritanical reformed-agent Graft .github DrDebits OzFPA Ozzit PaulGoodman accounting-review-pipeline aasb-corpus au-accounting-hotkeys australian-accounting australian-accounting-skills homebrew-tap release-policy ryanduguid.github.io"
+export NOSCORE="DiogenesLamp HadesHelm Alcuin ApollinaireASCII BigSister Laconic PlutarchPages Puritanical reformed-agent Graft .github DrDebits OzFPA Ozzit PaulGoodman MonthEndgame aasb-corpus au-accounting-hotkeys australian-accounting australian-accounting-skills homebrew-tap release-policy ryanduguid.github.io"
 export UNREACHABLE=""
 check "no repository scored: fails" 1 '::error::No repository has a Scorecard score' 1
 
