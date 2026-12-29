@@ -166,7 +166,6 @@ impl Project {
     fn companions(&self) -> &'static [(&'static str, &'static str)] {
         match self.repo {
             "ryanduguid/.github" => &[("sonar-reader.yml", "coverage-sonar-reader")],
-            "yungSNAT/Puritanical" => &[("test.yml", "node-coverage")],
             "ryanduguid/australian-accounting" => &[
                 ("boundaries.yml", "coverage-codecov-ci-tools"),
                 (

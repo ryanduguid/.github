@@ -16,5 +16,4 @@ yungSNAT/HadesHelm	1431827849	equitybot	EquityBot_GhostSoap	main	ci.yml	coverage
 yungSNAT/homebrew-tap	1491016161	equitybot	yungSNAT_homebrew-tap	main	homebrew.yml	formula-coverage
 yungSNAT/Laconic	1424963108	equitybot	EquityBot_Laconic	main	tests.yml	coverage-codecov
 yungSNAT/PlutarchPages	1414053159	equitybot	EquityBot_PlutarchPages	main	ci.yml	coverage-rust
-yungSNAT/Puritanical	1466432863	equitybot	yungSNAT_Puritanical	main	rust.yml	core-coverage,rust-coverage
 yungSNAT/yungSNAT	1440546715	equitybot	EquityBot_EquityBot3	main	coverage.yml	profile-coverage
