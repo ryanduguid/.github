@@ -20,7 +20,7 @@ fn public_bindings_are_unique_and_closed() {
         assert!(ids.insert(p.id) && keys.insert(p.key));
         assert!(p.workflow.ends_with(".yml") && !p.groups.is_empty());
     }
-    assert_eq!(ids.len(), 20);
+    assert_eq!(ids.len(), 19);
 }
 
 fn build() -> Value {

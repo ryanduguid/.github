@@ -444,20 +444,15 @@ fn companion_reports(check: &mut Check<'_>, sha: &str) {
     let list = |a: Value| json!({"total_count":1,"artifacts":[a]});
     let artifacts = "actions/runs/5/artifacts";
     let empty = json!({"total_count":0,"artifacts":[]});
-    for (id, workflow) in [
-        ("1341781147", "boundaries.yml"), // ryanduguid/australian-accounting
-        ("1466432863", "test.yml"),       // yungSNAT/Puritanical
-    ] {
-        check(
-            &["fetch"],
-            &[("PR", "8"), ("GITHUB_REPOSITORY_ID", id)],
-            &[
-                (artifacts, empty.clone()),
-                (workflow, json!({"workflow_runs":[]})),
-            ],
-            false,
-        );
-    }
+    check(
+        &["fetch"],
+        &[("PR", "8"), ("GITHUB_REPOSITORY_ID", "1341781147")],
+        &[
+            (artifacts, empty.clone()),
+            ("boundaries.yml", json!({"workflow_runs":[]})),
+        ],
+        false,
+    );
     check(
         &["fetch"],
         &[("PR", "8"), ("GITHUB_REPOSITORY_ID", "1327342413")],
