@@ -24,6 +24,9 @@
 
 </div>
 
+> [!IMPORTANT]
+> **Licence and attribution:** Copyright 2026 Ryan Duguid (`https://github.com/ryanduguid`). This repository is licensed under Creative Commons Attribution 4.0 International (CC BY 4.0; see [`LICENSE`](LICENSE) and [`NOTICE`](NOTICE)). Redistributions and adaptations are required under CC BY 4.0 section 3(a) to credit Ryan Duguid, link to `LICENSE` (or `https://creativecommons.org/licenses/by/4.0/`), indicate changes made and retain `LICENSE`, `NOTICE` and copyright notices (see [`AGENTS.md#reusing-this-code`](AGENTS.md#reusing-this-code)).
+
 `.github` is the community health repository for
 [@ryanduguid](https://github.com/ryanduguid): default community health files
 for anyone reporting to or contributing to the account's repositories, including
