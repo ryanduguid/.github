@@ -4,8 +4,12 @@
 set -u
 
 ROOT=$(cd "$(dirname "$0")/.." && pwd)
-WORK=$(mktemp -d)
-trap 'cd /; rm -rf "$WORK"' EXIT
+WORK=$(mktemp -d) || {
+	printf 'failed to create temporary directory\n' >&2
+	exit 1
+}
+[ -n "$WORK" ] || exit 1
+trap 'cd /; [ -n "${WORK:-}" ] && rm -rf "$WORK"' EXIT
 mkdir "$WORK/bin"
 
 # The step is the last `run: |` block, indented by 10 spaces.
@@ -49,7 +53,7 @@ fail=0
 # check <label> <expected exit> <expected output pattern> <pushed: 0|1>
 # with NOSCORE and UNREACHABLE set by the caller.
 check() {
-	rm -rf "$WORK/run"
+	rm -rf "${WORK:?}/run"
 	mkdir "$WORK/run"
 	: >"$WORK/push.log"
 	(cd "$WORK/run" && PATH="$WORK/bin:$PATH" LOG="$WORK/push.log" TOKEN=x \
