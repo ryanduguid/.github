@@ -30,7 +30,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: 2ff78b5b1c7822d7e7c9ecc52a6bb7df6566f572
+          ref: ff9283336df1442d129699aa323c80d58d40593c
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -66,7 +66,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: 2ff78b5b1c7822d7e7c9ecc52a6bb7df6566f572
+          ref: ff9283336df1442d129699aa323c80d58d40593c
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -201,7 +201,7 @@ jobs:
         uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
         with:
           repository: ryanduguid/.github
-          ref: 2ff78b5b1c7822d7e7c9ecc52a6bb7df6566f572
+          ref: ff9283336df1442d129699aa323c80d58d40593c
           path: control
           sparse-checkout: tools/sonar
           persist-credentials: false
@@ -249,7 +249,7 @@ jobs:
           projectBaseDir: source
         env:
           SONAR_TOKEN: ${{ steps.auth.outputs.sonar-token }}
-          RUSTUP_TOOLCHAIN: stable
+          RUSTUP_TOOLCHAIN: "1.101.0"
       - name: Require measured coverage on the requested revision
         env:
           PR: ${{ needs.prepare.outputs.pr }}
